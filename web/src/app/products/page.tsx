@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { SearchX } from "lucide-react";
 
 import { fetchFacets, searchProducts, type FacetOption } from "@/lib/api";
@@ -30,6 +31,7 @@ import {
   type Filters,
   clearedHref,
   filterHref,
+  hasActiveFilters,
   priceBandLabel,
   audienceOf,
   readList,
@@ -47,6 +49,18 @@ import { Button } from "@/components/ui/button";
 export const dynamic = "force-dynamic";
 
 type SearchParams = Promise<Record<string, string | string[] | undefined>>;
+
+/**
+ * производ or производи, by the rule Macedonian actually uses.
+ *
+ * Not "one or many": the singular comes back at 21, 31, 101 and every
+ * other number ending in 1 except the teens, so 21 производ and 11
+ * производи. The page read "1 производи" until a search started matching
+ * exactly one thing often enough to notice.
+ */
+function productNoun(count: number): string {
+  return count % 10 === 1 && count % 100 !== 11 ? "производ" : "производи";
+}
 
 function one(value: string | string[] | undefined): string | undefined {
   const v = Array.isArray(value) ? value[0] : value;
@@ -127,6 +141,36 @@ export default async function ProductsPage({
     searchProducts({ ...query, sort: filters.sort, page, pageSize: 24 }),
     fetchFacets(query),
   ]);
+
+  // A search that matched exactly one product is not a result list, it is
+  // that product. Making someone read a page holding one card and then
+  // click it is a step that exists only because the page was built around
+  // the plural case.
+  //
+  // It is also the whole point of pasting a shop's link: that lands on one
+  // product by construction, and the shopper who pasted it wanted the price
+  // comparison, not confirmation that we found the thing they were already
+  // looking at.
+  //
+  // Narrowly guarded, because "one result" means two different things. One
+  // product matching a query is an answer. One product left after a shopper
+  // ticked four filters is a *state they are in the middle of*, and
+  // throwing them onto a detail page would take the filters away with it --
+  // they would have to come back and set them again to try a fifth. So:
+  // only with a query, only with no filter ticked, and only on the first
+  // page.
+  if (
+    filters.q &&
+    filters.q.trim().length > 0 &&
+    page === 0 &&
+    result.total === 1 &&
+    result.items.length === 1 &&
+    !hasActiveFilters(filters)
+  ) {
+    // `redirect` throws, so nothing below runs and the browser makes one
+    // navigation: no flash of a one-card grid on the way.
+    redirect(`/products/${result.items[0].slug}`);
+  }
 
   // ------------------------------------------------------------ the controls
   // Nouns, because a filter heading names a department rather than
@@ -439,7 +483,7 @@ export default async function ProductsPage({
               {result.items.length === 0
                 ? "Нема производи"
                 : result.total !== undefined
-                  ? `${result.total} производи`
+                  ? `${result.total} ${productNoun(result.total)}`
                   : `${result.items.length}${result.hasMore ? "+" : ""} производи`}
               {firstEu !== undefined && (
                 <> · цени за EU {formatSizeEu(firstEu)}</>

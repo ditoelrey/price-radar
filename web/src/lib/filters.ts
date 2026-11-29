@@ -260,6 +260,27 @@ export type ActiveChip = {
 };
 
 /**
+ * Has the shopper narrowed this page themselves?
+ *
+ * Not "is anything in the URL": `kind` is which storefront they are on and
+ * `adults` is what the Опрема menu sets, and neither is something a person
+ * ticked. This answers the question the single-result redirect asks --
+ * whether landing on a product page would take work away from them.
+ */
+export function hasActiveFilters(filters: Filters): boolean {
+  return (
+    filters.sizeEu.length > 0 ||
+    filters.size.length > 0 ||
+    filters.category.length > 0 ||
+    filters.brand.length > 0 ||
+    filters.shop.length > 0 ||
+    filters.price.length > 0 ||
+    tickedGenders(filters).length > 0 ||
+    Boolean(filters.concentration)
+  );
+}
+
+/**
  * The price bands, mirroring `CatalogService.PRICE_BANDS`.
  *
  * The ids are the API's and travel in the URL; the words are ours, because
