@@ -118,7 +118,38 @@ export type ProductCard = {
    * "present" as "worth a badge".
    */
   discountPct: number | null;
+  /**
+   * The same saving in denars, or null when nobody is discounting this.
+   *
+   * Both figures, because they rank a catalogue differently: percent is
+   * what catches the eye, denars are what the shopper keeps. Optional for
+   * cache skew, like the fields above it.
+   */
+  saving?: Money | null;
   updatedAt: string | null;
+};
+
+/**
+ * One product the shops disagree about, and by how much.
+ *
+ * The homepage's own claim: not a discount a shop advertises about itself,
+ * but the gap between two shops on the same article. Each shop is reduced
+ * to its own cheapest in-stock offer first, so this is a disagreement
+ * between shops rather than between sizes.
+ */
+export type SpreadDeal = {
+  slug: string;
+  name: string;
+  brand: string;
+  categoryMk: string | null;
+  imageUrl: string | null;
+  cheapest: Money | null;
+  dearest: Money | null;
+  spread: Money | null;
+  cheapestShop: string;
+  cheapestShopSlug: string;
+  dearestShop: string;
+  dearestShopSlug: string;
 };
 
 export type ProductPage = {
@@ -395,6 +426,46 @@ export async function fetchFacets(
     );
   } catch {
     return {};
+  }
+}
+
+/**
+ * How many shops the catalogue currently compares.
+ *
+ * Counted rather than written down: the homepage says the number out loud,
+ * and a hardcoded "6 продавници" was wrong within a month of being typed.
+ * Zero on failure, and the caller draws nothing rather than a guess.
+ */
+export async function fetchShopCount(): Promise<number> {
+  try {
+    const shops = await get<FacetOption[]>(
+      "/api/v1/merchants?kind=all&limit=50",
+    );
+    return shops.length;
+  } catch {
+    return 0;
+  }
+}
+
+/**
+ * The biggest gap between two shops in one vertical, or null.
+ *
+ * Null is a real answer, not a failure: a vertical needs a product carried
+ * by two shops at two different prices, and only 79 fragrances qualify
+ * against 1 433 pairs of shoes. The homepage draws the card it has.
+ */
+export async function fetchSpreadDeal(
+  kind: string,
+): Promise<SpreadDeal | null> {
+  try {
+    const response = await fetch(
+      `${API_BASE}/api/v1/deals/spread?kind=${encodeURIComponent(kind)}`,
+      { headers: { Accept: "application/json" }, next: { revalidate: 300 } },
+    );
+    if (!response.ok) return null;
+    return (await response.json()) as SpreadDeal;
+  } catch {
+    return null;
   }
 }
 

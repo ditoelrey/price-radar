@@ -21,6 +21,12 @@ export const SORTS = [
   { value: "cheapest", label: "Најевтино" },
   { value: "expensive", label: "Најскапо" },
   { value: "discount", label: "Најголем попуст" },
+  // The same event measured in denars, and a different ordering of the
+  // catalogue: percent puts four 278-denar Slazenger tees at the top,
+  // denars put the jacket that came down 25 145 there. Offered in the
+  // control rather than hidden, because the deals page links to it and a
+  // sort the page is using has to be a sort the control can show.
+  { value: "savings", label: "Најголема заштеда" },
   { value: "title", label: "По наслов" },
 ] as const;
 

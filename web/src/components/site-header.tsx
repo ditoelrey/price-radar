@@ -41,7 +41,7 @@ export function SiteHeader({
         <HeaderSearch query={query} />
 
         <span className="hidden shrink-0 text-xs text-muted-foreground lg:block">
-          6 продавници · Македонија
+          Споредуваме цени · Македонија
         </span>
       </div>
 

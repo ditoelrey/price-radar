@@ -120,6 +120,21 @@ public class ProductController {
     }
 
     /**
+     * The biggest gap between two shops on one product, in one vertical.
+     *
+     * <p>404 rather than an empty body when the vertical has none: the card
+     * on the homepage either has a product to show or is not drawn, and a
+     * 200 holding nothing makes the caller test for that twice.
+     */
+    @GetMapping("/deals/spread")
+    public ResponseEntity<Dtos.SpreadDeal> spreadDeal(
+            @RequestParam String kind) {
+        return catalog.spreadDeal(normalize(kind))
+                .map(ResponseEntity::ok)
+                .orElseGet(() -> ResponseEntity.notFound().build());
+    }
+
+    /**
      * Brands with products under the given scope, commonest first.
      *
      * <p>Same parameters as {@code /products} minus the brand itself, so the

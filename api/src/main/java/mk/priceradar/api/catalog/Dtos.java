@@ -116,6 +116,20 @@ public final class Dtos {
                          List<FacetOption> prices) {
     }
 
+    /**
+     * The gap between the cheapest and the dearest shop for one product.
+     *
+     * The homepage's own claim, and the only one on the site that a shop
+     * could not make about itself. `spread` is what a shopper keeps by
+     * reading this page before buying.
+     */
+    public record SpreadDeal(String slug, String name, String brand,
+                             String categoryMk, String imageUrl,
+                             Money cheapest, Money dearest, Money spread,
+                             String cheapestShop, String cheapestShopSlug,
+                             String dearestShop, String dearestShopSlug) {
+    }
+
     public record MerchantFacet(String slug, String name, int productCount) {
     }
 
@@ -205,6 +219,17 @@ public final class Dtos {
              * most of the catalogue.
              */
             Integer discountPct,
+            /**
+             * The same saving in denars, or null when nobody is discounting
+             * this.
+             *
+             * <p>Both figures, because they rank a catalogue differently and
+             * the card shows both: percent is what catches the eye, denars
+             * are what the shopper keeps. A 278-denar tee reaches -80 by
+             * dropping 222 denars and outranks a jacket that came down
+             * 25 000, so the deals page sorts on this one.
+             */
+            Money saving,
             Instant updatedAt) {
     }
 

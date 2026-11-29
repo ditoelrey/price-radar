@@ -850,7 +850,8 @@ INSERT INTO product_price_summary (
         product_id, country_code, min_price_minor, min_price_variant_id,
         max_price_minor, currency_code, offer_count, merchant_count,
         in_stock_offer_count, available_sizes_eu, available_sizes_alpha,
-        available_volumes_ml, max_discount_pct, updated_at)
+        available_volumes_ml, max_discount_pct, max_saving_minor,
+        updated_at)
 SELECT %(pid)s, 'MK',
        min(price_minor),
        (SELECT id FROM v ORDER BY price_minor LIMIT 1),
@@ -899,6 +900,21 @@ SELECT %(pid)s, 'MK',
            AND list_price_minor > price_minor
            AND round(100.0 * (list_price_minor - price_minor)
                            / list_price_minor) BETWEEN 1 AND 99),
+       -- The same saving in denars, which is what the deals page ranks on.
+       -- Percent flatters cheap goods: a 278-denar tee reaches -80 by
+       -- dropping 222 denars, and it then outranks a jacket that dropped
+       -- 25 000. Both figures are true, so both are stored and the caller
+       -- picks the question it is asking.
+       --
+       -- In-stock only, unlike the percent above. A crossed-out price on a
+       -- sold-out variant is a saving nobody can take, and this one is
+       -- going on a page whose whole job is to send people to buy.
+       (SELECT max(list_price_minor - price_minor)
+          FROM v
+         WHERE price_minor IS NOT NULL
+           AND list_price_minor IS NOT NULL
+           AND list_price_minor > price_minor
+           AND in_stock IS NOT FALSE),
        now()
   FROM v
 ON CONFLICT (product_id) DO UPDATE SET
@@ -913,6 +929,7 @@ ON CONFLICT (product_id) DO UPDATE SET
         available_sizes_alpha = EXCLUDED.available_sizes_alpha,
         available_volumes_ml = EXCLUDED.available_volumes_ml,
         max_discount_pct     = EXCLUDED.max_discount_pct,
+        max_saving_minor     = EXCLUDED.max_saving_minor,
         updated_at           = now()
 """
 

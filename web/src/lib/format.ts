@@ -10,12 +10,35 @@ import type { Money, StockState } from "@/lib/api";
  */
 export function formatMoney(money: Money | null | undefined): string {
   if (!money) return "—";
-  const value = money.amountMinor / 10 ** money.minorUnit;
-  const formatted = new Intl.NumberFormat("mk-MK", {
-    minimumFractionDigits: money.minorUnit,
-    maximumFractionDigits: money.minorUnit,
-  }).format(value);
-  return `${formatted} ${currencySymbol(money.currency)}`;
+  return `${groupDigits(money.amountMinor, money.minorUnit)} ${currencySymbol(money.currency)}`;
+}
+
+/**
+ * Macedonian digit grouping, done here rather than by `Intl`.
+ *
+ * `new Intl.NumberFormat("mk-MK")` is correct on the server -- Node ships
+ * full ICU and groups 25145 as `25.145` -- and wrong in any browser whose
+ * build does not carry Macedonian locale data. Those fall back to `en-US`
+ * and produce `25,145`, which is not how the number is written here and,
+ * worse, is the *decimal* separator, so a price reads as a hundredth of
+ * itself.
+ *
+ * It also broke the page. The deals rail renders money inside a tree React
+ * hydrates, and the server's `25.145 ден.` against the client's `25,145
+ * ден.` is a hydration mismatch: React threw the tree away and rebuilt it
+ * on every load.
+ *
+ * The convention is fixed and tiny -- a dot every three digits, a comma
+ * before the subunit -- so it is written out and no longer depends on what
+ * the browser happens to know.
+ */
+export function groupDigits(amountMinor: number, minorUnit: number): string {
+  const sign = amountMinor < 0 ? "-" : "";
+  const digits = Math.abs(amountMinor).toString().padStart(minorUnit + 1, "0");
+  const whole = minorUnit === 0 ? digits : digits.slice(0, -minorUnit);
+  const fraction = minorUnit === 0 ? "" : digits.slice(-minorUnit);
+  const grouped = whole.replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+  return fraction ? `${sign}${grouped},${fraction}` : `${sign}${grouped}`;
 }
 
 export function currencySymbol(code: string): string {

@@ -1,9 +1,21 @@
-import { BRAND_NAME } from "@/components/logo";
+import { BRAND_DOMAIN, BRAND_NAME } from "@/components/logo";
 
 export function SiteFooter() {
   return (
     <footer className="mt-16 border-t bg-muted/30">
       <div className="mx-auto max-w-7xl space-y-2 px-4 py-8 text-xs text-muted-foreground sm:px-6">
+        {/* What the site is, in the words someone would search for. The
+            footer rather than the homepage body: it is written for an
+            index, and a paragraph explaining a price comparison site to
+            someone already standing on one is furniture. */}
+        <p>
+          <span className="font-semibold">{BRAND_DOMAIN}</span> ги споредува
+          цените на водечките онлајн продавници во Северна Македонија — обувки,
+          облека, детска облека и обувки, спортска опрема и парфеми. За секој
+          производ ги прикажуваме сите пронајдени понуди, подредени од
+          најниската цена, со број на продавници што го нудат и големините што
+          се на залиха.
+        </p>
         <p>
           Цените и достапноста ги објавуваат самите продавници и можно е во
           меѓувреме да се променети. Кај секоја понуда е прикажано кога

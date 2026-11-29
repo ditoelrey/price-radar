@@ -108,6 +108,13 @@ public class CatalogRepository {
          * price tie-break means equal discounts still read cheapest-first.
          */
         DISCOUNT("max_discount_pct DESC NULLS LAST, {PRICE} ASC, p.id"),
+        /**
+         * Biggest saving in denars first, which is a different page from
+         * {@link #DISCOUNT}: percent puts four 278-denar Slazenger tees at
+         * the top of the catalogue, denars put the Colmar jacket that came
+         * down 25 145 there. The deals page asks the second question.
+         */
+        SAVINGS("s.max_saving_minor DESC NULLS LAST, {PRICE} ASC, p.id"),
         TITLE("p.canonical_name ASC, p.id");
 
         private final String template;
@@ -154,7 +161,8 @@ public class CatalogRepository {
                    s.merchant_count, s.available_sizes_eu,
                    s.available_sizes_alpha, s.available_volumes_ml,
                    p.concentration, s.updated_at,
-                   s.max_discount_pct, c.minor_unit
+                   s.max_discount_pct, s.max_saving_minor,
+                   c.minor_unit
               FROM product_price_summary s
               JOIN product  p ON p.id = s.product_id
               JOIN brand    b ON b.id = p.brand_id
@@ -215,7 +223,8 @@ public class CatalogRepository {
                     OR EXISTS (
                         SELECT 1
                           FROM merchant_offer smo
-                          JOIN merchant sm ON sm.id = smo.merchant_id
+                          JOIN merchant sm
+                               ON sm.id = smo.merchant_id AND sm.is_active
                          WHERE smo.product_id = p.id
                            AND smo.status = 'active'
                            AND sm.slug = ANY(
@@ -342,7 +351,8 @@ public class CatalogRepository {
                    z.offer_count, z.merchant_count,
                    s.available_sizes_eu, s.available_sizes_alpha,
                    s.available_volumes_ml, p.concentration, s.updated_at,
-                   z.max_discount_pct, c.minor_unit
+                   z.max_discount_pct, s.max_saving_minor,
+                   c.minor_unit
               FROM sized z
               JOIN product  p ON p.id = z.product_id
               JOIN brand    b ON b.id = p.brand_id
@@ -402,7 +412,8 @@ public class CatalogRepository {
                     OR EXISTS (
                         SELECT 1
                           FROM merchant_offer smo
-                          JOIN merchant sm ON sm.id = smo.merchant_id
+                          JOIN merchant sm
+                               ON sm.id = smo.merchant_id AND sm.is_active
                          WHERE smo.product_id = p.id
                            AND smo.status = 'active'
                            AND sm.slug = ANY(
@@ -691,11 +702,16 @@ public class CatalogRepository {
      * How a shop facet reaches a product: through an active offer, never a
      * dead one. A shop whose listing went away keeps its rows, and naming it
      * would claim a comparison the page cannot make.
+     *
+     * <p>`m.is_active` for the same reason one step up: dsport is switched
+     * off because its edge blocks the crawler, and without this it was
+     * still on the shop rail -- and in the homepage's count of how many
+     * shops we compare -- on the strength of one stale offer.
      */
     private static final String SHOP_JOIN = """
               JOIN merchant_offer mo
                    ON mo.product_id = p.id AND mo.status = 'active'
-              JOIN merchant m ON m.id = mo.merchant_id
+              JOIN merchant m ON m.id = mo.merchant_id AND m.is_active
             """;
 
     private static final String W_SCOPE = """
@@ -755,7 +771,8 @@ public class CatalogRepository {
                     OR EXISTS (
                         SELECT 1
                           FROM merchant_offer smo
-                          JOIN merchant sm ON sm.id = smo.merchant_id
+                          JOIN merchant sm
+                               ON sm.id = smo.merchant_id AND sm.is_active
                          WHERE smo.product_id = p.id
                            AND smo.status = 'active'
                            AND sm.slug = ANY(
@@ -1061,6 +1078,117 @@ public class CatalogRepository {
         return facetSql(Facet.BRAND, null);
     }
 
+    /**
+     * The product two shops disagree about most, in one vertical.
+     *
+     * The only number on the site that nobody selling anything can show: how
+     * far apart the shops are on the same article. A discount is a shop's
+     * own claim about its own price, and every shop can make one. This is
+     * the comparison itself.
+     *
+     * Each shop is reduced to its own cheapest in-stock offer first, so the
+     * spread is between shops rather than between sizes -- a shoe that costs
+     * more in 46 than in 38 at the same shop is not a disagreement about
+     * anything. `product_price_summary.max_price_minor` is no use here for
+     * exactly that reason: it is the maximum over every variant of every
+     * offer, sizes included.
+     *
+     * Narrowed to `merchant_count > 1` before the aggregate rather than
+     * after. Only 4 798 products of 30 368 are carried by two shops at all,
+     * and that filter is what keeps this off a full scan of
+     * `offer_variant`.
+     */
+    private static final String SPREAD_DEAL = """
+            WITH per_shop AS (
+                SELECT mo.product_id,
+                       m.slug AS merchant_slug,
+                       m.name AS merchant_name,
+                       min(ov.price_minor) AS price_minor
+                  FROM offer_variant ov
+                  JOIN merchant_offer mo
+                       ON mo.id = ov.offer_id AND mo.status = 'active'
+                  JOIN merchant m
+                       ON m.id = mo.merchant_id AND m.is_active
+                  JOIN product_price_summary sum
+                       ON sum.product_id = mo.product_id
+                      AND sum.merchant_count > 1
+                  JOIN product pr ON pr.id = mo.product_id
+                  LEFT JOIN category c2 ON c2.id = pr.category_id
+                 WHERE ov.price_minor IS NOT NULL
+                   AND ov.in_stock IS NOT FALSE
+                   AND c2.kind::text = CAST(:kind AS text)
+                 GROUP BY mo.product_id, m.slug, m.name
+            ),
+            spread AS (
+                SELECT product_id,
+                       max(price_minor) - min(price_minor) AS spread_minor,
+                       min(price_minor) AS cheapest_minor,
+                       max(price_minor) AS dearest_minor,
+                       (array_agg(merchant_slug ORDER BY price_minor))[1]
+                           AS cheapest_slug,
+                       (array_agg(merchant_name ORDER BY price_minor))[1]
+                           AS cheapest_name,
+                       (array_agg(merchant_slug ORDER BY price_minor DESC))[1]
+                           AS dearest_slug,
+                       (array_agg(merchant_name ORDER BY price_minor DESC))[1]
+                           AS dearest_name
+                  FROM per_shop
+                 GROUP BY product_id
+                HAVING count(*) > 1
+                   AND max(price_minor) > min(price_minor)
+            )
+            SELECT p.slug, p.canonical_name, b.name AS brand,
+                   cat.name_mk AS category_mk,
+                   coalesce('/media/' || ia.path, p.image_url) AS image_url,
+                   d.spread_minor, d.cheapest_minor, d.dearest_minor,
+                   d.cheapest_slug, d.cheapest_name,
+                   d.dearest_slug, d.dearest_name,
+                   s.currency_code, cur.minor_unit
+              FROM spread d
+              JOIN product p  ON p.id = d.product_id
+              JOIN brand   b  ON b.id = p.brand_id
+              JOIN product_price_summary s ON s.product_id = p.id
+              JOIN currency cur ON cur.code = s.currency_code
+              LEFT JOIN category cat ON cat.id = p.category_id
+              LEFT JOIN image_asset ia ON ia.id = p.image_asset_id
+             ORDER BY d.spread_minor DESC, p.id
+             LIMIT 1
+            """;
+
+    /** Exposed so a test can read the terms the card is built on. */
+    static String spreadDealSql() {
+        return SPREAD_DEAL;
+    }
+
+    public Optional<SpreadRow> findSpreadDeal(String kind) {
+        return db.sql(SPREAD_DEAL).param("kind", kind)
+                .query((rs, rowNum) -> new SpreadRow(
+                        rs.getString("slug"),
+                        rs.getString("canonical_name"),
+                        rs.getString("brand"),
+                        rs.getString("category_mk"),
+                        rs.getString("image_url"),
+                        rs.getLong("spread_minor"),
+                        rs.getLong("cheapest_minor"),
+                        rs.getLong("dearest_minor"),
+                        rs.getString("cheapest_slug"),
+                        rs.getString("cheapest_name"),
+                        rs.getString("dearest_slug"),
+                        rs.getString("dearest_name"),
+                        rs.getString("currency_code"),
+                        rs.getInt("minor_unit")))
+                .optional();
+    }
+
+    public record SpreadRow(String slug, String name, String brand,
+                            String categoryMk, String imageUrl,
+                            long spreadMinor, long cheapestMinor,
+                            long dearestMinor, String cheapestSlug,
+                            String cheapestName, String dearestSlug,
+                            String dearestName, String currency,
+                            int minorUnit) {
+    }
+
     /** The facet SQL, exposed so a test can hold it beside the listing's. */
     static String merchantFacetsSql() {
         return facetSql(Facet.SHOP, null);
@@ -1182,6 +1310,8 @@ public class CatalogRepository {
                 readVolumes(rs, "available_volumes_ml"),
                 rs.getString("concentration"),
                 nullableInt(rs, "max_discount_pct"),
+                Dtos.Money.of(nullableLong(rs, "max_saving_minor"),
+                              currency, minorUnit),
                 toInstant(rs, "updated_at"));
     }
 
@@ -1509,6 +1639,43 @@ public class CatalogRepository {
      * <p>Order within the query stops mattering, which is the point: a
      * pasted title has the merchant's word order, not ours.
      */
+    /**
+     * A pasted product link, without what the platform stapled to it.
+     *
+     * Pasting a shop's URL into the search box already works, and it works
+     * by accident of the token search: every word of the query has to be
+     * found somewhere, and one of the places it looks is the offer's own
+     * `product_url`. `https`, `www`, `sportvision` and `patiki` are all in
+     * there, so the right product comes back alone.
+     *
+     * Which also means a link shared on Facebook or Viber matches nothing.
+     * `?utm_source=fb&ref=1` adds `utm`, `source`, `fb` and `ref` to the
+     * list of words that must appear, and they appear in no URL we hold --
+     * so the shopper who took the trouble to paste a link gets an empty
+     * page. Measured: the same URL answers with one product without the
+     * suffix and zero with it.
+     *
+     * Only for something that looks like a URL. A `?` in ordinary text is a
+     * question, and the words after it are the search.
+     */
+    static String withoutTrackingParams(String query) {
+        String lower = query.toLowerCase(java.util.Locale.ROOT);
+        boolean looksLikeUrl = lower.contains("http://")
+                || lower.contains("https://")
+                || lower.contains("www.");
+        if (!looksLikeUrl) {
+            return query;
+        }
+        int cut = query.indexOf('?');
+        // The fragment goes too, for the same reason and from the same
+        // sharing buttons.
+        int hash = query.indexOf('#');
+        if (hash >= 0 && (cut < 0 || hash < cut)) {
+            cut = hash;
+        }
+        return cut < 0 ? query : query.substring(0, cut);
+    }
+
     static String[] tokenQuery(String query) {
         String pattern = likeQuery(query);
         if (pattern == null) {
@@ -1527,6 +1694,7 @@ public class CatalogRepository {
         if (query == null || query.isBlank()) {
             return null;
         }
+        query = withoutTrackingParams(query);
         // A query with no letter and no digit in it matches nothing. Caught
         // live: "---" reduced to "%", the predicate wrapped that in two
         // more, and the search answered with the entire catalogue.

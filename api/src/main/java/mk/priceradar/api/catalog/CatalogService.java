@@ -261,6 +261,29 @@ public class CatalogService {
         return out;
     }
 
+    /**
+     * The product one vertical's shops disagree about most.
+     *
+     * <p>One row, already ordered by the database. The fallback is the
+     * caller's business, not this method's: it answers for the kind it was
+     * asked about and returns nothing when that kind has no product in two
+     * shops at two prices, which is a real state -- 79 fragrances qualify
+     * against 1 433 pairs of shoes.
+     */
+    public Optional<Dtos.SpreadDeal> spreadDeal(String kind) {
+        return repository.findSpreadDeal(kind).map(row -> new Dtos.SpreadDeal(
+                row.slug(), row.name(), row.brand(), row.categoryMk(),
+                row.imageUrl(),
+                Dtos.Money.of(row.cheapestMinor(), row.currency(),
+                              row.minorUnit()),
+                Dtos.Money.of(row.dearestMinor(), row.currency(),
+                              row.minorUnit()),
+                Dtos.Money.of(row.spreadMinor(), row.currency(),
+                              row.minorUnit()),
+                row.cheapestName(), row.cheapestSlug(),
+                row.dearestName(), row.dearestSlug()));
+    }
+
     public List<Dtos.BrandFacet> brands(String query, String[] kinds,
                                         boolean includeUnclassified,
                                         String category, String gender,

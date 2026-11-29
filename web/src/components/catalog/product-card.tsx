@@ -19,10 +19,19 @@ import { cn } from "@/lib/utils";
 export function ProductCard({
   product,
   sizeEu,
+  showSaving,
   size,
 }: {
   product: ProductCardData;
   sizeEu?: number;
+  /**
+   * Print what the shopper keeps, under the price.
+   *
+   * Only the deals rail asks for it, because only there is the card ranked
+   * by that number -- on a listing it would be a fourth figure competing
+   * with the three that are already the point.
+   */
+  showSaving?: boolean;
   /** The letter in force, when the listing is filtered on that axis. */
   size?: string;
 }) {
@@ -207,6 +216,11 @@ export function ProductCard({
               </>
             )}
           </p>
+          {showSaving && product.saving && (
+            <p className="mt-0.5 text-[11px] font-semibold text-discount">
+              Заштеди {formatMoney(product.saving)}
+            </p>
+          )}
           <p className="mt-1 flex items-center gap-1 text-[11px] text-muted-foreground">
             <Store className="size-3" />
             {product.merchantCount === 1
