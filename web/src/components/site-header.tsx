@@ -40,7 +40,9 @@ export function SiteHeader({
 
         <HeaderSearch query={query} />
 
-        <span className="hidden shrink-0 text-xs text-muted-foreground lg:block">
+        {/* `ml-auto` so it stays at the right edge on the home page, where
+            the search between it and the logo is not rendered. */}
+        <span className="ml-auto hidden shrink-0 text-xs text-muted-foreground lg:block">
           Споредуваме цени · Македонија
         </span>
       </div>

@@ -2,6 +2,7 @@ import Link from "next/link";
 import { Search } from "lucide-react";
 
 import { ProductCard } from "@/components/catalog/product-card";
+import { DealCarousel } from "@/components/home/deal-carousel";
 import { SpreadCard } from "@/components/home/spread-card";
 import {
   SavingsTabs,
@@ -92,7 +93,7 @@ export default async function Home() {
           kind: tab.kind,
           gender: tab.gender,
           sort: "savings",
-          pageSize: 8,
+          pageSize: 12,
         }),
       })),
     ),
@@ -117,11 +118,20 @@ export default async function Home() {
         sort: "savings",
       }),
       panel: (
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+        <DealCarousel>
           {page.items.map((product) => (
-            <ProductCard key={product.slug} product={product} showSaving />
+            // Four across on a desktop, and on a phone a card and a bit --
+            // 46 percent leaves the next one visibly cut by the right
+            // edge, which is what tells a thumb the row moves. The floor
+            // keeps a card readable on a 320px screen.
+            <div
+              key={product.slug}
+              className="w-[46%] min-w-[165px] shrink-0 snap-start md:w-[calc((100%-27px)/4)]"
+            >
+              <ProductCard product={product} showSaving />
+            </div>
           ))}
-        </div>
+        </DealCarousel>
       ),
     }));
 

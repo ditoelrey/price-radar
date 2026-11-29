@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { usePathname } from "next/navigation";
 import { Search, X } from "lucide-react";
 
 import { cn } from "@/lib/utils";
@@ -63,6 +64,11 @@ function SearchField({
 export function HeaderSearch({ query }: { query?: string }) {
   const [open, setOpen] = useState(false);
   const field = useRef<HTMLInputElement>(null);
+  // The home page has its own search, the size of a hero and the first
+  // thing on the screen. Rendering this one above it gave a shopper two
+  // boxes a centimetre apart -- or, on a phone, a magnifier that opens a
+  // field over the field already in front of them. One page, one search.
+  const onHome = usePathname() === "/";
 
   // Opened by a tap, so the keyboard should already be up by the time the
   // field lands: nobody taps a magnifier to look at an empty box.
@@ -78,6 +84,8 @@ export function HeaderSearch({ query }: { query?: string }) {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [open]);
+
+  if (onHome) return null;
 
   return (
     <>
