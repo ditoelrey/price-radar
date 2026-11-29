@@ -263,7 +263,28 @@ function VerticalMenu({ vertical }: { vertical: Vertical }) {
   );
 }
 
-export function MainNav({ activeKind }: { activeKind?: string }) {
+export function MainNav({
+  activeKind,
+  variant = "row",
+}: {
+  activeKind?: string;
+  /**
+   * `row` is the bar of its own under the header, four equal columns wide.
+   *
+   * `inline` is the same four triggers sitting in the header's own row,
+   * which is what the home page uses: that page has no header search, so
+   * the second row would be a strip holding four words and a great deal of
+   * nothing.
+   *
+   * The mega menu is anchored differently in the two. In `row` this
+   * element is the positioning context and the panel spans it; `inline`
+   * drops `relative` so the panel anchors to the sticky `<header>`
+   * instead, which is the full width of the page rather than the width of
+   * four buttons.
+   */
+  variant?: "row" | "inline";
+}) {
+  const inline = variant === "inline";
   const [openKind, setOpenKind] = useState<string | null>(null);
   const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const navRef = useRef<HTMLDivElement>(null);
@@ -303,7 +324,10 @@ export function MainNav({ activeKind }: { activeKind?: string }) {
   return (
     <div
       ref={navRef}
-      className="relative hidden border-t md:block"
+      className={cn(
+        "hidden md:block",
+        inline ? "min-w-0 flex-1" : "relative border-t",
+      )}
       onMouseLeave={scheduleClose}
       onBlur={(event) => {
         if (!navRef.current?.contains(event.relatedTarget as Node)) {
@@ -317,13 +341,24 @@ export function MainNav({ activeKind }: { activeKind?: string }) {
           site's own top level -- and gave each vertical a hit area the width
           of its word, so Опрема was a smaller target than Парфеми for no
           reason a shopper could see. */}
-      <div className="mx-auto grid max-w-7xl grid-cols-4 items-stretch px-4 sm:px-6">
+      <div
+        className={cn(
+          "items-stretch",
+          inline
+            // Centred in what the logo and the pill leave, rather than
+            // spread across the page: in one row the four words are a
+            // group, not a ruler.
+            ? "flex justify-center"
+            : "mx-auto grid max-w-7xl grid-cols-4 px-4 sm:px-6",
+        )}
+      >
         {VERTICALS.map((vertical) => {
           const isOpen = openKind === vertical.kind;
           const isActive = activeKind === vertical.kind;
           const Icon = vertical.icon;
           const shared = cn(
-            "flex w-full items-center justify-center gap-2 px-4 py-3",
+            "flex items-center justify-center gap-2 py-3",
+            inline ? "px-3" : "w-full px-4",
             "text-sm font-medium transition-colors",
             // The underline spans the whole column now, so the active
             // vertical is marked by a quarter of the bar rather than by a
@@ -379,7 +414,7 @@ export function MainNav({ activeKind }: { activeKind?: string }) {
           return (
             <div
               key={vertical.kind}
-              className="flex"
+              className={cn("flex", !inline && "flex-1")}
               onMouseEnter={() => open(vertical.kind)}
               onFocus={() => open(vertical.kind)}
             >

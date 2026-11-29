@@ -1,8 +1,6 @@
-import Link from "next/link";
-import { Search } from "lucide-react";
-
 import { ProductCard } from "@/components/catalog/product-card";
 import { DealCarousel } from "@/components/home/deal-carousel";
+import { HeroSearch } from "@/components/home/hero-search";
 import { SpreadCard } from "@/components/home/spread-card";
 import {
   SavingsTabs,
@@ -18,7 +16,6 @@ import {
 } from "@/lib/api";
 import { groupDigits } from "@/lib/format";
 import { listingHref } from "@/lib/navigation";
-import { cn } from "@/lib/utils";
 
 export const dynamic = "force-dynamic";
 
@@ -36,15 +33,6 @@ export const dynamic = "force-dynamic";
  * "updated today" strip, because the crawler does not run daily yet and the
  * one promise this site cannot afford to break is about prices being real.
  */
-
-/** The words on a chip are also the query it runs. */
-const QUICK_SEARCHES = [
-  "Nike Air Force",
-  "Adidas Samba",
-  "Versace Eros",
-  "New Balance",
-  "Puma",
-];
 
 /**
  * The three verticals the comparison cards cover, and what to do when one
@@ -150,45 +138,7 @@ export default async function Home() {
               <span className="text-price">Најниската прва.</span>
             </h1>
 
-            <form action="/products" className="relative mx-auto mt-6 max-w-2xl">
-              {/* The search covers the whole catalogue; without this the
-                  API would answer "Versace" with footwear alone. */}
-              <input type="hidden" name="kind" value="all" />
-              <Search className="pointer-events-none absolute left-4 top-1/2 size-5 -translate-y-1/2 text-muted-foreground" />
-              <input
-                type="search"
-                name="q"
-                autoComplete="off"
-                placeholder="Барај патики, облека, парфеми или бренд…"
-                aria-label="Пребарај производи"
-                className={cn(
-                  "h-12 w-full rounded-full border border-input bg-background pl-12 pr-28 text-sm shadow-sm sm:h-14 sm:text-base",
-                  "placeholder:text-muted-foreground focus-visible:outline-none",
-                  "focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1",
-                )}
-              />
-              <button
-                type="submit"
-                className="absolute right-1.5 top-1/2 h-9 -translate-y-1/2 rounded-full bg-primary px-5 text-sm font-semibold text-primary-foreground transition-opacity hover:opacity-90 sm:h-11"
-              >
-                Барај
-              </button>
-            </form>
-
-            {/* Not labelled as examples. They are the five things most
-                often typed into this box, and a shopper who taps one has
-                searched rather than read an instruction. */}
-            <div className="mt-4 flex flex-wrap justify-center gap-2">
-              {QUICK_SEARCHES.map((term) => (
-                <Link
-                  key={term}
-                  href={listingHref({ kind: "all", q: term })}
-                  className="rounded-full border border-input bg-background px-3.5 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:border-primary hover:text-foreground"
-                >
-                  {term}
-                </Link>
-              ))}
-            </div>
+            <HeroSearch />
 
             {/* Two figures, both counted from the database on this request.
                 Deliberately no freshness claim: the crawler is not on a
