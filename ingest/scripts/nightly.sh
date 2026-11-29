@@ -1,0 +1,99 @@
+#!/bin/sh
+# The nightly crawl: every shop at once, each shop's verticals in turn.
+#
+# Why this shape. The rate limiter's budget is per domain, so two shops do
+# not compete and running them together costs nothing extra -- measured end
+# to end, sequential is about 14 hours and parallel is about 4, which is the
+# difference between fitting in a night and not. Within one shop the
+# verticals go one after another, because they do share a budget, and
+# because the advisory lock would refuse the second one anyway.
+#
+# Why a sleep loop rather than cron. There is no cron in a slim Python image
+# and adding one means adding a second thing that can fail silently. This
+# loop is visible in `docker logs`, restarts cleanly with the container, and
+# has no state of its own.
+set -u
+
+CRAWL_AT="${CRAWL_AT:-02:00}"
+CRAWL_RPS="${CRAWL_RPS:-1.0}"
+MAX_JOBS="${MAX_JOBS:-20000}"
+MAX_REQUESTS="${MAX_REQUESTS:-4000}"
+RUN_ON_START="${RUN_ON_START:-0}"
+
+# Off, and it stays off until a few unattended runs have been read by a
+# human. With it on, one interrupted sweep retires live offers -- the guard
+# in run_pipeline.py refuses the obvious cases, but "the guard did not
+# object" is not the same as "we have watched this work".
+FULL_SWEEP="${FULL_SWEEP:-0}"
+
+# Which verticals each shop actually sells, from what its runs have
+# recorded. A fragrance sweep of a sneaker shop is requests spent to find
+# nothing.
+SPORT_SHOPS="sportvision sportreality buzz sportm sizeer megasport"
+SPORT_VERTICALS="footwear apparel accessory"
+SCENT_SHOPS="eelixir schatze"
+SCENT_VERTICALS="fragrance"
+
+log() { echo "[$(date '+%Y-%m-%d %H:%M:%S')] $*"; }
+
+sweep_shop() {
+    shop="$1"
+    verticals="$2"
+    for vertical in $verticals; do
+        log "$shop/$vertical: start"
+        set -- discover -m "$shop" --vertical "$vertical" \
+              --rps "$CRAWL_RPS" --max-jobs "$MAX_JOBS" \
+              --max-requests "$MAX_REQUESTS"
+        [ "$FULL_SWEEP" = "1" ] && set -- "$@" --full-sweep
+        if python -X utf8 /app/scripts/run_pipeline.py "$@"; then
+            log "$shop/$vertical: done"
+        else
+            status=$?
+            # 75 is "someone else holds the lock", which is information, not
+            # a fault. Anything else is a real failure of one shop, and the
+            # other shops carry on.
+            [ "$status" = "75" ] \
+                && log "$shop/$vertical: skipped, already running" \
+                || log "$shop/$vertical: FAILED (exit $status)"
+        fi
+    done
+}
+
+crawl() {
+    started=$(date +%s)
+    log "crawl start (rps=$CRAWL_RPS full_sweep=$FULL_SWEEP)"
+    for shop in $SPORT_SHOPS; do
+        sweep_shop "$shop" "$SPORT_VERTICALS" &
+    done
+    for shop in $SCENT_SHOPS; do
+        sweep_shop "$shop" "$SCENT_VERTICALS" &
+    done
+    wait
+    # The derive pass reads the facets the sweep recorded and settles each
+    # product's category and gender. It is cheap, touches no network, and
+    # the catalogue is wrong without it.
+    log "deriving categories"
+    python -X utf8 /app/scripts/run_pipeline.py derive || log "derive FAILED"
+    log "crawl finished in $(( ($(date +%s) - started) / 60 )) min"
+}
+
+seconds_until() {
+    # Seconds from now until the next HH:MM, today or tomorrow.
+    target_h=${1%%:*}
+    target_m=${1##*:}
+    now_s=$(( $(date +%H) * 3600 + $(date +%M) * 60 + $(date +%S) ))
+    want_s=$(( target_h * 3600 + target_m * 60 ))
+    delta=$(( want_s - now_s ))
+    [ "$delta" -le 0 ] && delta=$(( delta + 86400 ))
+    echo "$delta"
+}
+
+log "scheduler up: nightly at $CRAWL_AT ($(date '+%Z %z'))"
+[ "$RUN_ON_START" = "1" ] && crawl
+
+while true; do
+    wait_s=$(seconds_until "$CRAWL_AT")
+    log "next crawl in $(( wait_s / 60 )) min"
+    sleep "$wait_s"
+    crawl
+done

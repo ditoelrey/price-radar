@@ -106,6 +106,53 @@ services:
       timeout: 3s
       retries: 10
 
+  # The nightly crawl. Behind a profile, so `docker compose up` brings up
+  # the site without anything reaching out to a shop: start it deliberately
+  # with
+  #
+  #     docker compose --profile crawl up -d ingest
+  #
+  # It sleeps until CRAWL_AT, sweeps every shop in parallel (each shop's
+  # verticals in turn), derives categories, and sleeps again. Measured: the
+  # whole catalogue is about 4 hours of wall clock that way against 14
+  # sequential, and the longest single shop -- sportvision, three verticals
+  # -- is about 4 of those hours on its own.
+  ingest:
+    build:
+      context: ./ingest
+    container_name: mkagg-ingest
+    profiles: ["crawl"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://mkagg:${POSTGRES_PASSWORD:-mkagg_dev_only}@postgres:5432/mkagg
+      # With this set the queue lives in Redis, so a crash two hours into a
+      # sweep loses the progress of one job rather than of the whole run.
+      REDIS_URL: redis://redis:6379/0
+      # 02:00 where the shops are. Without TZ the container is UTC and the
+      # crawl would land at 03:00 or 04:00 local depending on the season.
+      TZ: ${TZ:-Europe/Skopje}
+      CRAWL_AT: ${CRAWL_AT:-02:00}
+      # Per merchant domain. The limiter holds a token back for click-time
+      # work regardless, so this is the background ceiling, not the total.
+      CRAWL_RPS: ${CRAWL_RPS:-1.0}
+      # Deliberately off. See the note in scripts/nightly.sh: the guard
+      # refuses to retire offers after a partial run, but the feature stays
+      # dark until a few unattended crawls have been read by a human.
+      FULL_SWEEP: ${FULL_SWEEP:-0}
+      # Set to 1 for the first run, to watch one crawl without waiting for
+      # 02:00.
+      RUN_ON_START: ${RUN_ON_START:-0}
+    volumes:
+      # The raw HTML archive is what lets a parser bug be diagnosed after
+      # the shop has redesigned the page, so it outlives the container.
+      - ./raw_snapshots:/data/raw
+      - ./media:/data/media
+    restart: unless-stopped
+
 volumes:
   pgdata:
   maven-cache:

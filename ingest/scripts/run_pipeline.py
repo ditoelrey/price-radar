@@ -23,7 +23,9 @@ Examples::
 from __future__ import annotations
 
 import argparse
+import contextlib
 import functools
+import hashlib
 import os
 import sys
 from pathlib import Path
@@ -36,7 +38,7 @@ import psycopg  # noqa: E402
 from mkagg.discover import discover, product_jobs  # noqa: E402
 from mkagg.fetch import (CircuitBreaker, Fetcher, FetcherConfig,  # noqa: E402
                          LocalRawStore, MemoryFetchQueue, MemoryRateLimiter,
-                         Priority, assign_tiers, enqueue_due)
+                         Priority, RedisFetchQueue, assign_tiers, enqueue_due)
 from mkagg.fetch.http import DEFAULT_USER_AGENT, HttpxTransport  # noqa: E402
 from mkagg.derive import rederive, walk_facets  # noqa: E402
 from mkagg import review  # noqa: E402
@@ -46,6 +48,10 @@ from mkagg.worker import run_forever, run_once  # noqa: E402
 DSN = os.environ.get(
     "DATABASE_URL",
     "postgresql://mkagg:mkagg_dev_only@localhost:5433/mkagg")
+#: Set it and the queue survives the process; leave it and the run keeps
+#: its jobs in memory, which is right for a one-merchant smoke check and
+#: wrong for anything unattended. See `build_queue`.
+REDIS_URL = os.environ.get("REDIS_URL")
 ARCHIVE = Path(os.environ.get("RAW_ARCHIVE", ROOT.parent / "raw_snapshots"))
 MEDIA = Path(os.environ.get("MEDIA_ROOT", ROOT.parent / "media"))
 USER_AGENT = os.environ.get("CRAWLER_USER_AGENT", DEFAULT_USER_AGENT)
@@ -61,6 +67,56 @@ def build_fetcher(rps: float) -> Fetcher:
         breaker=CircuitBreaker(),
         raw_store=LocalRawStore(ARCHIVE),
         config=FetcherConfig(user_agent=USER_AGENT, respect_robots=True))
+
+
+@contextlib.contextmanager
+def exclusive(conn, scope: str):
+    """Hold a Postgres advisory lock for `scope`, or yield False.
+
+    Two sweeps of one shop at once draw twice the request rate from a
+    budget sized for one, and race each other in `refresh_summary`. It has
+    already happened here: runs 58 and 59 against merchant 8 overlapped by
+    24 minutes, because the only thing stopping a second run was whether a
+    person remembered the first was going.
+
+    A scheduler makes that the normal case rather than the accident --
+    anything that runs long enough meets its own next start. The lock is
+    `try`, not blocking: a run that cannot get it is a run whose work is
+    already being done, and queueing behind it only moves the collision.
+
+    Session-scoped, so it is released when the connection closes, including
+    when the process is killed. Nothing to clean up after a crash, which is
+    the reason to prefer this over a row in a table.
+    """
+    # blake2b rather than hash(): Python's is salted per process, so the
+    # same scope would take a different lock on every run.
+    digest = hashlib.blake2b(scope.encode(), digest_size=8).digest()
+    key = int.from_bytes(digest, "big", signed=True)
+    with conn.cursor() as cur:
+        cur.execute("SELECT pg_try_advisory_lock(%s)", (key,))
+        got = cur.fetchone()[0]
+    try:
+        yield got
+    finally:
+        if got:
+            with conn.cursor() as cur:
+                cur.execute("SELECT pg_advisory_unlock(%s)", (key,))
+
+
+def build_queue():
+    """The Redis queue when one is configured, the in-memory one otherwise.
+
+    `RedisFetchQueue` has been written and unused since the fetcher was
+    built. The difference matters the moment a crawl is unattended: a Sport
+    Vision sweep takes about two hours, and with the queue in the process a
+    crash at minute 90 loses every job it had left. In Redis the work is
+    still there and the next run drains it.
+    """
+    if not REDIS_URL:
+        return MemoryFetchQueue(), "memory"
+    import redis  # imported here so the memory path needs no redis at all
+
+    return RedisFetchQueue(redis.from_url(REDIS_URL)), REDIS_URL
 
 
 def active_merchants(conn, only: list[str] | None):
@@ -82,40 +138,76 @@ def cmd_discover(args) -> int:
     pass over finer facets to get the same thing.
     """
     fetcher = build_fetcher(args.rps)
-    queue = MemoryFetchQueue()
+    queue, where = build_queue()
+    print(f"queue: {where}")
     with psycopg.connect(DSN) as conn:
         print(f"{'merchant':<14}{'strategy':<12}{'reqs':>6}{'found':>7}"
               f"{'queued':>8}   notes")
         total_found = 0
+        swept = 0
+        # Why a sweep might not be allowed to retire anything. Collected
+        # rather than decided on the spot so the reason can be printed.
+        unclean: list[str] = []
         for slug, adapter, base_url, _blocked in active_merchants(
                 conn, args.merchant):
-            report = discover(fetcher, slug, adapter, base_url,
-                              limit=args.limit,
-                              max_requests=args.max_requests,
-                              vertical=args.vertical)
-            jobs = product_jobs(report, priority=Priority.COLD)
-            queued = sum(1 for j in jobs if queue.push(j))
-            total_found += report.count
-            note = report.notes[0] if report.notes else ""
-            print(f"{slug:<14}{report.strategy:<12}{report.requests:>6}"
-                  f"{report.count:>7}{queued:>8}   {note[:46]}")
-            if report.exhausted_facets:
-                print(f"{'':<14}  {report.exhausted_facets} facet(s) did not "
-                      "saturate -- unknown tail on this store")
+            # One lock per merchant and vertical: a footwear sweep of
+            # sportvision and an apparel sweep of the same shop are
+            # different work on the same request budget, and the budget is
+            # what needs protecting.
+            scope = f"discover:{slug}:{args.vertical}"
+            with exclusive(conn, scope) as got:
+                if not got:
+                    print(f"{slug:<14}{'busy':<12}{'':>6}{'':>7}{'':>8}   "
+                          "another run holds this merchant")
+                    unclean.append(f"{slug}: skipped, already running")
+                    continue
+                report = discover(fetcher, slug, adapter, base_url,
+                                  limit=args.limit,
+                                  max_requests=args.max_requests,
+                                  vertical=args.vertical)
+                jobs = product_jobs(report, priority=Priority.COLD)
+                queued = sum(1 for j in jobs if queue.push(j))
+                total_found += report.count
+                swept += 1
+                note = report.notes[0] if report.notes else ""
+                print(f"{slug:<14}{report.strategy:<12}{report.requests:>6}"
+                      f"{report.count:>7}{queued:>8}   {note[:46]}")
+                if report.exhausted_facets:
+                    print(f"{'':<14}  {report.exhausted_facets} facet(s) did "
+                          "not saturate -- unknown tail on this store")
+                    unclean.append(
+                        f"{slug}: {report.exhausted_facets} facet(s) did not "
+                        "saturate")
+                if report.errors:
+                    unclean.append(f"{slug}: {report.errors} discovery error(s)")
 
         print(f"\ndiscovered {total_found} product URLs, "
               f"{len(queue)} jobs queued")
         if not len(queue):
-            return 0
+            return 0 if swept else 75
+
+        # The drain has to reach every job, or the offers it never looked at
+        # would read as "not seen this run" to the delister.
+        if len(queue) > args.max_jobs:
+            unclean.append(f"queue of {len(queue)} exceeds --max-jobs "
+                           f"{args.max_jobs}")
+        if args.limit:
+            unclean.append(f"--limit {args.limit} caps discovery")
+
+        delist = args.full_sweep and not unclean
+        if args.full_sweep and unclean:
+            print("\nNOT retiring offers: this run did not cover everything")
+            for reason in unclean:
+                print(f"  - {reason}")
 
         print("\ndraining the queue ...")
         report = run_once(conn, fetcher, queue, max_jobs=args.max_jobs,
-                          full_sweep=args.full_sweep)
+                          full_sweep=delist)
         print(f"  {report.summary()}")
         for outcome in report.ingests:
             print(f"  {outcome.summary()}")
     fetcher.close()
-    return 0
+    return 0 if swept else 75
 
 
 def cmd_facets(args) -> int:
@@ -183,26 +275,41 @@ def cmd_derive(args) -> int:
 
 def cmd_probe(args) -> int:
     fetcher = build_fetcher(args.rps)
-    queue = MemoryFetchQueue()
-    with psycopg.connect(DSN) as conn:
-        retiered = assign_tiers(conn)
-        conn.commit()
-        enq = enqueue_due(conn, queue, limit=args.limit or 500)
-        print(f"re-tiered {retiered} variants; queued {enq.pushed} probes "
-              f"({enq.deduped} deduped, {enq.blocked} robots-blocked)")
-        if enq.blocked_merchants:
-            print("  robots-blocked: " + ", ".join(sorted(enq.blocked_merchants)))
-        if not len(queue):
-            print("nothing due")
-            return 0
-        # Never full_sweep here. A probe run covers only the variants that
-        # were due, so "not seen in this run" describes almost the whole
-        # catalogue -- the exact case promote_run's docstring calls
-        # catastrophic.
-        report = run_once(conn, fetcher, queue, max_jobs=args.max_jobs)
-        print(f"  {report.summary()}")
-    fetcher.close()
-    return 0
+    queue, where = build_queue()
+    print(f"queue: {where}")
+    try:
+        with psycopg.connect(DSN) as conn:
+            # One prober at a time, across every merchant. Unlike discovery
+            # this is not partitioned by shop -- `enqueue_due` reads the
+            # whole due set, so two probers would hand each other the same
+            # variants and double the request rate on every domain at once.
+            with exclusive(conn, "probe") as got:
+                if not got:
+                    print("another probe run is in flight; nothing to do")
+                    return 75
+
+                retiered = assign_tiers(conn)
+                conn.commit()
+                enq = enqueue_due(conn, queue, limit=args.limit or 500)
+                print(f"re-tiered {retiered} variants; queued {enq.pushed} "
+                      f"probes ({enq.deduped} deduped, {enq.blocked} "
+                      "robots-blocked)")
+                if enq.blocked_merchants:
+                    print("  robots-blocked: "
+                          + ", ".join(sorted(enq.blocked_merchants)))
+                if not len(queue):
+                    print("nothing due")
+                    return 0
+                # Never full_sweep here. A probe run covers only the
+                # variants that were due, so "not seen in this run"
+                # describes almost the whole catalogue -- the exact case
+                # promote_run's docstring calls catastrophic.
+                report = run_once(conn, fetcher, queue,
+                                  max_jobs=args.max_jobs)
+                print(f"  {report.summary()}")
+                return 0
+    finally:
+        fetcher.close()
 
 
 def cmd_images(args) -> int:
@@ -227,18 +334,31 @@ def cmd_images(args) -> int:
 
 def cmd_serve(args) -> int:
     fetcher = build_fetcher(args.rps)
-    queue = MemoryFetchQueue()
-    with psycopg.connect(DSN) as conn:
-        def refill() -> None:
-            assign_tiers(conn)
-            conn.commit()
-            enqueue_due(conn, queue, limit=args.limit or 500)
+    queue, where = build_queue()
+    print(f"queue: {where}")
+    try:
+        with psycopg.connect(DSN) as conn:
+            # Held for the whole loop, not just checked at the door: this
+            # command runs until it is stopped, so releasing the lock after
+            # the check would leave every later cycle unprotected.
+            with exclusive(conn, "probe") as got:
+                if not got:
+                    print("another prober holds the lock; "
+                          "not starting a second")
+                    return 75
 
-        print(f"serving: rps={args.rps}/merchant  cycles={args.cycles}")
-        run_forever(conn, fetcher, queue,
-                    functools.partial(refill), cycles=args.cycles,
-                    idle_sleep_s=args.idle_sleep)
-    fetcher.close()
+                def refill() -> None:
+                    assign_tiers(conn)
+                    conn.commit()
+                    enqueue_due(conn, queue, limit=args.limit or 500)
+
+                print(f"serving: rps={args.rps}/merchant  "
+                      f"cycles={args.cycles}")
+                run_forever(conn, fetcher, queue,
+                            functools.partial(refill), cycles=args.cycles,
+                            idle_sleep_s=args.idle_sleep)
+    finally:
+        fetcher.close()
     return 0
 
 
