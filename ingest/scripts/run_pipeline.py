@@ -103,7 +103,7 @@ def exclusive(conn, scope: str):
                 cur.execute("SELECT pg_advisory_unlock(%s)", (key,))
 
 
-def build_queue():
+def build_queue(scope: str):
     """The Redis queue when one is configured, the in-memory one otherwise.
 
     `RedisFetchQueue` has been written and unused since the fetcher was
@@ -111,12 +111,45 @@ def build_queue():
     Vision sweep takes about two hours, and with the queue in the process a
     crash at minute 90 loses every job it had left. In Redis the work is
     still there and the next run drains it.
+
+    **`scope` is not decoration.** The nightly runs eight sweeps at once,
+    one process per shop, and on one shared Redis key every process pops
+    every other process's jobs. The first night it ran that way, each of
+    the eight drained a slice of all eight shops: Schatze's 1 274 jobs came
+    back as eight `ingest_run` rows of about 134 offers each instead of one
+    of 1 075, every one of them outside the plus-or-minus 20 percent band
+    around its 1 064 median, so the gate rejected a crawl that had worked
+    and the shop went a night without a refresh.
+
+    Worse than the rejections, and the reason this is a queue fix and not a
+    gate fix: the rate limiter's budget is per domain *per process*, so the
+    whole premise of running shops in parallel -- that they do not compete
+    -- held only as long as each process stayed on its own shop. Eight
+    processes holding Sport Vision jobs is eight times the agreed rate at
+    one shop.
+
+    The namespace is derived, never random, so the durability above
+    survives: tomorrow's sweep of the same shop and vertical opens the same
+    key and finds what last night's crash left in it.
     """
     if not REDIS_URL:
         return MemoryFetchQueue(), "memory"
     import redis  # imported here so the memory path needs no redis at all
 
-    return RedisFetchQueue(redis.from_url(REDIS_URL)), REDIS_URL
+    namespace = f"mkagg:q:{scope}"
+    return (RedisFetchQueue(redis.from_url(REDIS_URL), namespace=namespace),
+            f"{REDIS_URL} [{scope}]")
+
+
+def queue_scope(merchants: list[str] | None, vertical: str) -> str:
+    """One queue per thing that sweeps on its own.
+
+    Keyed on what the command was asked to cover rather than on what it
+    found, so a sweep that discovers nothing still drains the jobs its last
+    attempt left behind.
+    """
+    who = "+".join(sorted(merchants)) if merchants else "all"
+    return f"discover:{who}:{vertical}"
 
 
 def active_merchants(conn, only: list[str] | None):
@@ -138,7 +171,7 @@ def cmd_discover(args) -> int:
     pass over finer facets to get the same thing.
     """
     fetcher = build_fetcher(args.rps)
-    queue, where = build_queue()
+    queue, where = build_queue(queue_scope(args.merchant, args.vertical))
     print(f"queue: {where}")
     with psycopg.connect(DSN) as conn:
         print(f"{'merchant':<14}{'strategy':<12}{'reqs':>6}{'found':>7}"
@@ -275,7 +308,11 @@ def cmd_derive(args) -> int:
 
 def cmd_probe(args) -> int:
     fetcher = build_fetcher(args.rps)
-    queue, where = build_queue()
+    # Probing shares one scope with `serve` because the two do the same
+    # work and the "probe" advisory lock already allows only one of them at
+    # a time. `enqueue_due` reads the whole due set, so there is nothing to
+    # partition by shop here.
+    queue, where = build_queue("probe")
     print(f"queue: {where}")
     try:
         with psycopg.connect(DSN) as conn:
@@ -334,7 +371,10 @@ def cmd_images(args) -> int:
 
 def cmd_serve(args) -> int:
     fetcher = build_fetcher(args.rps)
-    queue, where = build_queue()
+    # The same scope as `probe`: this is that command in a loop, and the
+    # "probe" lock already allows only one of the two at a time. Picking up
+    # what an interrupted probe left queued is the point.
+    queue, where = build_queue("probe")
     print(f"queue: {where}")
     try:
         with psycopg.connect(DSN) as conn:
