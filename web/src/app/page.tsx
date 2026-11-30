@@ -90,6 +90,19 @@ export default async function Home() {
   ]);
 
   const cards = spreads.filter((deal): deal is SpreadDeal => deal !== null);
+  // Biggest gap first on a phone. Only the top row there is certain to be
+  // read, and 10.150 denars is a better thing to lead with than 4.955 --
+  // but the desktop grid shows all three at once, where the menu's own
+  // order reads better than a ranking. So the rank travels as a CSS
+  // `order` the grid ignores, rather than as a different array.
+  const mobileOrder = new Map(
+    [...cards]
+      .sort(
+        (a, b) =>
+          (b.spread?.amountMinor ?? 0) - (a.spread?.amountMinor ?? 0),
+      )
+      .map((deal, index) => [deal.slug, index + 1]),
+  );
   // The grid is built here, on the server, and handed to the tab strip as
   // finished markup. Rendering it inside that client component instead put
   // `formatMoney` on both sides of the hydration boundary, where the two
@@ -185,9 +198,17 @@ export default async function Home() {
               <p className="mb-4 text-sm text-muted-foreground">
                 Ист производ, различна цена. Толку чини да не споредите.
               </p>
-              <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+              {/* A column that becomes a grid. The column is what lets
+                  `order` reshuffle the rows on a phone; inside the grid
+                  every card goes back to document order, which on a
+                  desktop is the order of the menu above. */}
+              <div className="flex flex-col gap-3 md:grid md:grid-cols-3 md:gap-4">
                 {cards.map((deal) => (
-                  <SpreadCard key={deal.slug} deal={deal} />
+                  <SpreadCard
+                    key={deal.slug}
+                    deal={deal}
+                    order={mobileOrder.get(deal.slug)}
+                  />
                 ))}
               </div>
             </section>
