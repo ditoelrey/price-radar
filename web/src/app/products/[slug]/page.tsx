@@ -59,6 +59,14 @@ export async function generateMetadata({
 }
 
 /**
+ * A confection size: `38`, `40`, `38/40`.
+ *
+ * The one thing that tells an Italian garment size apart from the rest of
+ * what the parser files under `numeric`. See the note at `labelled`.
+ */
+const CONFECTION = /^\d{1,3}(?:[/-]\d{1,3})?$/;
+
+/**
  * One row per shop, cheapest total first.
  *
  * Two decisions here, both learned from looking at the rendered page:
@@ -214,24 +222,34 @@ export default async function ProductDetailPage({
     ),
   ).sort((a, b) => a - b);
 
-  // The non-EU sizes: letters for adult garments, age bands for kids'. Shown
+  // The non-EU sizes: letters for adult garments, age bands for kids', and
+  // the confection numbers a jacket or a pair of trousers is sold in. Shown
   // because the page otherwise listed a price and no sizes at all for every
   // apparel product -- 17 032 offers whose sizes we hold.
   //
-  // `numeric` is excluded, and that is the whole filter. It is the sizing
-  // parser's catch-all rather than a real system, and on apparel it is
-  // almost entirely Sport Vision's template dictionary: every garment page
-  // carries NS, 1X, 2XLT, YMD and twenty more the shop never sells. One
-  // adidas tee renders 33 sizes that way, of which five are real.
+  // `numeric` is the parser's catch-all rather than a real system, and most
+  // of what lands in it is Sport Vision's template dictionary: every
+  // garment page carries NS, 1X, 2XLT, YMD and twenty more the shop never
+  // sells. One adidas tee renders 33 sizes that way, of which five are
+  // real. So the whole bucket used to be dropped -- and that took the
+  // Italian ladder with it, 38 / 40 / 42 on a Colmar jacket: 650 products
+  // showed a price and not one size, and 495 more showed a clipped ladder.
+  //
+  // The shape of the label is what separates the two, and nothing else
+  // does: a bare number, or two of them with a slash. That admits 5 243
+  // variants, 30 per cent of them in stock, and still keeps out the 35 245
+  // of dictionary, 3 per cent in stock.
   //
   // Order is the API's, which ranks each system on its own scale -- the
   // ladder for letters, months for ages. Re-sorting here would put "11-12
-  // год." before "9-10 год.".
+  // год." before "9-10 год.". The exception is a product sized only in
+  // numbers: there the API has no scale to rank by and falls back to the
+  // label as text, which puts 5 after 40.
   const labelled = product.offers.flatMap((offer) => offer.variants).filter(
     (v) =>
       v.sizeEu === null &&
       v.sizeSystem !== null &&
-      v.sizeSystem !== "numeric",
+      (v.sizeSystem !== "numeric" || CONFECTION.test(v.sizeLabel)),
   );
   const otherSizes: string[] = [];
   const otherInStock = new Set<string>();
@@ -239,6 +257,9 @@ export default async function ProductDetailPage({
     const label = sizeDisplayLabel(variant);
     if (!otherSizes.includes(label)) otherSizes.push(label);
     if (variant.stock !== "SOLD_OUT") otherInStock.add(label);
+  }
+  if (otherSizes.every((label) => /^\d{1,3}$/.test(label))) {
+    otherSizes.sort((a, b) => Number(a) - Number(b));
   }
 
   // ---------------------------------------------------------------------

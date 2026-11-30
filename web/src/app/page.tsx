@@ -196,7 +196,7 @@ export default async function Home() {
                 </h2>
               </div>
               <p className="mb-4 text-sm text-muted-foreground">
-                Ист производ, различна цена. Толку чини да не споредите.
+                Ист производ, различна цена. Споредбата прави разлика.
               </p>
               {/* A column that becomes a grid. The column is what lets
                   `order` reshuffle the rows on a phone; inside the grid
