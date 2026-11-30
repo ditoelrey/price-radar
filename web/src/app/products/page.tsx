@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { SearchX } from "lucide-react";
@@ -65,6 +66,32 @@ function productNoun(count: number): string {
 function one(value: string | string[] | undefined): string | undefined {
   const v = Array.isArray(value) ? value[0] : value;
   return v && v.length > 0 ? v : undefined;
+}
+
+/**
+ * The tab says what the page says.
+ *
+ * The listing had no metadata of its own, so every one of them -- a
+ * search, a vertical, the deals page -- sat in the browser's tab strip
+ * under the site's default title, indistinguishable from the others. The
+ * same function writes the heading, so the two cannot disagree.
+ */
+export async function generateMetadata({
+  searchParams,
+}: {
+  searchParams: SearchParams;
+}): Promise<Metadata> {
+  const params = await searchParams;
+  const sort = one(params.sort);
+  return {
+    title: listingTitle({
+      q: one(params.q),
+      kind: one(params.kind),
+      category: readList(params.category),
+      gender: readList(params.gender),
+      sort: isSortKey(sort) ? sort : undefined,
+    }),
+  };
 }
 
 /** The letters, as a rung of the ladder rather than as a string. */
@@ -473,6 +500,7 @@ export default async function ProductsPage({
                 kind: filters.kind,
                 category: filters.category,
                 gender: filters.gender,
+                sort: filters.sort,
               })}
             </h1>
             <p className="mt-0.5 text-sm text-muted-foreground">

@@ -52,39 +52,43 @@ export function SavingsTabs({ tabs }: { tabs: SavingsTab[] }) {
     <section>
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <h2 className="text-lg font-semibold tracking-tight sm:text-xl">
-          Најголеми заштеди
+          Најголеми попусти
         </h2>
-        <Link
-          href={current.href}
-          className="inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline"
-        >
-          Види ги сите
-          <ArrowRight className="size-4" />
-        </Link>
+        {/* On a phone it belongs up here, beside the heading: the tabs
+            below it scroll sideways, and a link pinned to the right of a
+            scrolling row either travels with it or sits on top of it. */}
+        <SeeAll href={current.href} className="md:hidden" />
       </div>
 
-      {/* Edge to edge on a phone so the last tab is not cut off by the page
-          gutter while still scrolling under it. */}
-      <div className="-mx-4 mb-4 overflow-x-auto px-4 pb-1 sm:mx-0 sm:px-0 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-        <div className="flex w-max items-center gap-2 sm:w-auto sm:flex-wrap">
-          {tabs.map((tab) => (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => setActive(tab.id)}
-              aria-pressed={tab.id === current.id}
-              className={cn(
-                "h-9 shrink-0 rounded-full border px-4 text-sm font-medium transition-colors",
-                "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1",
-                tab.id === current.id
-                  ? "border-primary bg-primary text-primary-foreground"
-                  : "border-input bg-background hover:border-primary",
-              )}
-            >
-              {tab.label}
-            </button>
-          ))}
+      <div className="mb-4 flex items-center justify-between gap-4">
+        {/* Edge to edge on a phone so the last tab is not cut off by the
+            page gutter while still scrolling under it. */}
+        <div className="-mx-4 min-w-0 flex-1 overflow-x-auto px-4 pb-1 sm:mx-0 sm:px-0 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          <div className="flex w-max items-center gap-2 sm:w-auto sm:flex-wrap">
+            {tabs.map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setActive(tab.id)}
+                aria-pressed={tab.id === current.id}
+                className={cn(
+                  "h-9 shrink-0 rounded-full border px-4 text-sm font-medium transition-colors",
+                  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1",
+                  tab.id === current.id
+                    ? "border-primary bg-primary text-primary-foreground"
+                    : "border-input bg-background hover:border-primary",
+                )}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
         </div>
+
+        {/* Where there is room, it drops to the tab row and lines up with
+            the right edge of the fourth card. Up beside the heading it
+            floated over the gap above the tabs, pointing at nothing. */}
+        <SeeAll href={current.href} className="hidden shrink-0 md:inline-flex" />
       </div>
 
       {tabs.map((tab) => (
@@ -93,5 +97,21 @@ export function SavingsTabs({ tabs }: { tabs: SavingsTab[] }) {
         </div>
       ))}
     </section>
+  );
+}
+
+/** The same link in both places, so the two cannot drift. */
+function SeeAll({ href, className }: { href: string; className?: string }) {
+  return (
+    <Link
+      href={href}
+      className={cn(
+        "inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline",
+        className,
+      )}
+    >
+      Види ги сите
+      <ArrowRight className="size-4" />
+    </Link>
   );
 }

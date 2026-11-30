@@ -618,6 +618,22 @@ export function listingTitle(params: ListingParams): string {
     (g) => g.slug === only(params.gender),
   )?.adjectiveLabel;
 
+  // Nothing names a vertical, which is what `kind=all` means -- the search
+  // box sends it, and so do the two links to the deals page. It used to
+  // fall through to "Обувки", so `/products?kind=all&sort=savings` opened
+  // under a heading naming a vertical it was not filtered to and whose
+  // cards it mostly did not contain.
+  //
+  // The sort is what the page is about in that case: a deals link opened
+  // попусти, and a bare `/products` opened the catalogue.
+  if (!category && !vertical) {
+    const deals = params.sort === "savings" || params.sort === "discount";
+    const noun = deals ? "попусти" : "производи";
+    return gender
+      ? `${gender} ${noun}`
+      : `Сите ${noun}`;
+  }
+
   const noun = category ?? vertical ?? "Обувки";
   return gender ? `${gender} ${noun.toLowerCase()}` : noun;
 }
