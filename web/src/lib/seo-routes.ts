@@ -52,10 +52,16 @@ export const STATIC_ROUTES: ReadonlyArray<SeoRoute> = [
     changeFrequency: "yearly",
     priority: 0.5,
   },
-  // Each of these is one line here once its page exists, and that line
-  // puts it in the sitemap, in llms.txt, in the footer and on the
-  // single-row header at once.
-  // { path: "/za-nas", label: "За нас", changeFrequency: "monthly", priority: 0.5 },
+  {
+    path: "/za-nas",
+    label: "За нас",
+    // The only one of these with a reason to change: what the site is
+    // and which shops it covers both move.
+    changeFrequency: "monthly",
+    priority: 0.6,
+  },
+  // One line here once its page exists, and that line puts it in the
+  // sitemap, in llms.txt, in the footer and on the single-row header.
   // { path: "/kako-raboti", label: "Како работи", changeFrequency: "monthly", priority: 0.5 },
 ];
 
