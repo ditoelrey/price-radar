@@ -26,17 +26,23 @@ export type SeoRoute = {
 /**
  * The informational and legal pages.
  *
- * Empty on purpose and kept as its own exported list: the Macedonian copy
- * for /za-nas, /kontakt, /politika-na-privatnost and /uslovi-za-koristenje
- * is being written, and when those routes land the only edit needed here
- * is a line each. Nothing else in this file or in `sitemap.ts` has to be
- * touched, and `llms.txt` picks them up in the same pass.
+ * Its own exported list, because it is the one place a standing page has
+ * to be registered: the sitemap, `llms.txt` and the site footer all read
+ * it, so adding a page is a line here rather than three edits in three
+ * files, two of which someone will forget.
  */
 export const STATIC_ROUTES: ReadonlyArray<SeoRoute> = [
+  {
+    path: "/politika-na-privatnost",
+    label: "Политика на приватност",
+    changeFrequency: "yearly",
+    priority: 0.3,
+  },
+  // Each of these is one line here once its page exists, and that line
+  // puts it in the sitemap, in llms.txt and in the footer at once.
   // { path: "/za-nas", label: "За нас", changeFrequency: "monthly", priority: 0.5 },
+  // { path: "/kako-raboti", label: "Како работи", changeFrequency: "monthly", priority: 0.5 },
   // { path: "/kontakt", label: "Контакт", changeFrequency: "yearly", priority: 0.3 },
-  // { path: "/politika-na-privatnost", label: "Политика на приватност",
-  //   changeFrequency: "yearly", priority: 0.3 },
   // { path: "/uslovi-za-koristenje", label: "Услови за користење",
   //   changeFrequency: "yearly", priority: 0.3 },
 ];
