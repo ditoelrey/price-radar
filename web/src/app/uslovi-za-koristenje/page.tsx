@@ -16,7 +16,7 @@ import { StructuredData } from "@/components/structured-data";
 import { SITE_NAME, absolute } from "@/lib/site";
 import { breadcrumbLd } from "@/lib/structured-data";
 
-const TITLE = "Услови на користење";
+const TITLE = "Услови за користење";
 const PATH = "/uslovi-za-koristenje";
 const DESCRIPTION =
   `Условите под кои се користи ${SITE_NAME}: што е платформата и што не е, ` +
@@ -68,7 +68,7 @@ export default function TermsPage() {
             <div className={`mt-6 space-y-4 ${BODY}`}>
               <P>
                 Со пристапување и користење на веб-страницата TopCena.mk, се
-                согласувате со следниве услови на користење. Ве молиме
+                согласувате со следниве услови за користење. Ве молиме
                 внимателно да ги прочитате пред да ја користите платформата.
               </P>
             </div>

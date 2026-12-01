@@ -75,7 +75,12 @@ _RULES: list[tuple[str, tuple[str, ...]]] = [
                  "parfem", "parfemi", "parfumi", "mirisi", "miris",
                  "fragrance", "fragrances", "edp", "edt")),
     # --- not footwear, but sold alongside it and easily mistaken for it ----
+    # Singular beside plural, the same reason `tracksuits` carries both:
+    # megasport writes "ШТУЦНА АДИДАС" for one pair, and a plural-only list
+    # left it with no category at all. `calza` is Givova's Italian label
+    # for the same article -- its own shelf says only Опрема.
     ("socks", ("chorapi", "corapi", "shtuci", "stuci", "shtucni", "stucni",
+               "shtucna", "stucna", "calza",
                "sok 3p", "crew sock", "ankle sock",
                "quarter sock", "no show sock", "socks", "sock 3p")),
     # --- apparel, the eleven leaves V18 seeded ----------------------------
@@ -251,12 +256,24 @@ _RULES: list[tuple[str, tuple[str, ...]]] = [
                 "rakavici oprema mazhi", "rakavici oprema zheni")),
     # What is left: the hard protective goods and the eyewear. 87 guards, 23
     # helmets, 20 pieces of eyewear.
+    # `naoch` is megasport's own abbreviation -- it prints "НАОЧ. АРЕНА" and
+    # nothing longer -- and it lands here rather than in `swim_gear` for
+    # the reason the bare words above already do: this leaf takes goggles
+    # whose title does not say what they are for, and `naochari za
+    # plivanje` is what sends a pair to the water.
+    #
+    # `ginocchiera` and `strike shield` are the same article under a
+    # supplier's own label: Givova prints the Italian, Lonsdale the boxing
+    # trade name. `guard stay` is the strap that holds a shin guard on; it
+    # reached only the `accessories` umbrella, which is true and useless.
     ("protective_gear", ("kaciga", "kacigi", "helmet", "naocari", "naochari",
+                         "naoch",
                          "kostobrani", "kostobran", "sticnici", "shtitnik",
                          "shtitnici", "stitnik", "stitnici",
                          "stitnik za zabi", "shtitnik za zabi", "bandazer",
                          "stegac", "stegach", "suspenzor", "mouthguard",
-                         "shin guard", "visor")),
+                         "shin guard", "guard stay", "ginocchiera",
+                         "strike shield", "visor")),
     ("caps_hats", ("kapa", "kapi", "kachket", "kacket", "kachketi",
                    "kacketi", "shapka", "shapki", "bandana", "bandani",
                    "zimski kapi", "zimska kapa", "podkapa",
@@ -273,6 +290,13 @@ _RULES: list[tuple[str, tuple[str, ...]]] = [
                    # reason and in the same change. The plural matters
                    # either way -- the padding matches whole words and the
                    # shops write "Headbands Wide 3pk".
+                   # `fantomka` and `ski maska` join `podkapa` and the neck
+                   # warmers: the cluster is fabric worn on the head for
+                   # warmth, which a balaclava is. Not `protective_gear`
+                   # beside the goggles -- Brugi's and Icepeak's are cloth,
+                   # not eyewear. Five products, all from the Опрема shelf
+                   # where no rule reached them.
+                   "fantomka", "ski maska",
                    "grejac za vrat", "grejach za vrat",
                    "beanie", "cap", "shal", "sal")),
     # "torbici" is megasport's spelling for the women's bag facet, and it is
@@ -290,6 +314,27 @@ _RULES: list[tuple[str, tuple[str, ...]]] = [
                          "klizalki", "ostrica za klizalki", "skateboard",
                          "skejtbord")),
     ("balls_training", ("topka", "topki", " ball", "lopta", "raketa",
+                        # Singular beside the plural already here: megasport
+                        # writes "ТЕГ КЕТЛЕР 2*0.5" for the pair, and the
+                        # plural-only list left both Kettler weights with no
+                        # category. Two products, no other title in the
+                        # catalogue carries the word.
+                        "teg",
+                        # Spalding's basketballs, which were filed as
+                        # football boots. `tf` in the `cleats` rule is the
+                        # turf marker on Nike's and adidas's boots, and
+                        # Spalding prints it for "True Flight" -- so
+                        # "Баскет SPALDING TF-1000" matched `tf` and 14
+                        # titles sat in Копачки.
+                        #
+                        # Brand-adjacent phrases rather than a bare
+                        # `spalding`, and never a bare `basket`: this rule
+                        # runs before the footwear ones, so `spalding`
+                        # alone would catch a Spalding shoe if the shops
+                        # ever stocked one, and `basket` alone catches 8
+                        # t-shirts, 5 shorts and 4 sneakers today. These
+                        # three cover all 14 and nothing else.
+                        "basket spalding", "spalding tf", "spalding varsity",
                         "racket", "shipka", "dumbbell", "tegovi", "podloga",
                         "prostirka", "balans topka", "drzhachi za sklekovi",
                         "drzaci za sklekovi", "sklekovi", "jaze za skokanje",
@@ -335,6 +380,10 @@ _RULES: list[tuple[str, tuple[str, ...]]] = [
                          "sredstvo za otstranuvanje", "chetka za velur",
                          "cetka za velur", "pribor i dodatoci za obuvki",
                          "sprej za obuvki", "sprej", "vloski", "vloshki",
+                         # Crep Protect sells the same protector as capsules
+                         # rather than a spray, and „Капсули" matched none of
+                         # the words above.
+                         "kapsuli",
                          "nega na obuvki", "shoe care")),
     # Last of the accessory leaves, and a real answer rather than a shrug:
     # the shops put face masks and odds and ends in a "Друго" of their own.
@@ -344,6 +393,19 @@ _RULES: list[tuple[str, tuple[str, ...]]] = [
                            "zashtitna maska", "zastitna maska",
                            "ukras", "ukrasi", "privezok", "privezoci",
                            "keyring", "keychain",
+                           # The oddments megasport files under Опрема and
+                           # no leaf is named for: a basketball net, a table
+                           # tennis scoreboard, a referee's whistles, a
+                           # suitcase cover. One or two products each, and a
+                           # leaf apiece would be absurd -- but the parent
+                           # bucket was telling a shopper only that a
+                           # scoreboard is an accessory.
+                           #
+                           # No `ogrlica`: the dog collar beside them is an
+                           # EXCLUDED_PHRASE already, and a word that tried
+                           # to classify it would be arguing with that.
+                           "mreza", "mrezha", "semafor", "svirchinja",
+                           "svircinja", "luggage cover",
                            # The small stuff the shops shelve on its
                            # own and nothing read. `potnik` is the
                            # sweatband shelf -- Slazenger wristbands,

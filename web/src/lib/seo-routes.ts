@@ -31,18 +31,30 @@ export type SeoRoute = {
  * it, so adding a page is a line here rather than three edits in three
  * files, two of which someone will forget.
  */
+/**
+ * Ordered as the footer should read them, which is also how a person
+ * works down a footer: what the site is, then the two ways to reach us,
+ * then the legal pair nobody opens until they need to.
+ */
 export const STATIC_ROUTES: ReadonlyArray<SeoRoute> = [
   {
-    path: "/politika-na-privatnost",
-    label: "Политика на приватност",
-    changeFrequency: "yearly",
-    priority: 0.3,
+    path: "/za-nas",
+    label: "За нас",
+    // The only one of these with a reason to change: what the site is
+    // and which shops it covers both move.
+    changeFrequency: "monthly",
+    priority: 0.6,
   },
   {
-    path: "/uslovi-za-koristenje",
-    label: "Услови на користење",
-    changeFrequency: "yearly",
-    priority: 0.3,
+    path: "/za-prodavnici",
+    label: "За продавници и огласувачи",
+    // The page the site is trying to be found for by the other audience,
+    // and the only standing page with something to sell. Ranked with
+    // `/za-nas` rather than with the legal pages for that reason, and
+    // monthly because the terms it describes -- credit packs, the click
+    // window -- are the kind of thing that gets revised.
+    changeFrequency: "monthly",
+    priority: 0.6,
   },
   {
     path: "/kontakt",
@@ -53,16 +65,17 @@ export const STATIC_ROUTES: ReadonlyArray<SeoRoute> = [
     priority: 0.5,
   },
   {
-    path: "/za-nas",
-    label: "За нас",
-    // The only one of these with a reason to change: what the site is
-    // and which shops it covers both move.
-    changeFrequency: "monthly",
-    priority: 0.6,
+    path: "/uslovi-za-koristenje",
+    label: "Услови за користење",
+    changeFrequency: "yearly",
+    priority: 0.3,
   },
-  // One line here once its page exists, and that line puts it in the
-  // sitemap, in llms.txt, in the footer and on the single-row header.
-  // { path: "/kako-raboti", label: "Како работи", changeFrequency: "monthly", priority: 0.5 },
+  {
+    path: "/politika-na-privatnost",
+    label: "Политика на приватност",
+    changeFrequency: "yearly",
+    priority: 0.3,
+  },
 ];
 
 /**

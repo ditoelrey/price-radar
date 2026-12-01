@@ -1246,3 +1246,138 @@ class TestTheLastCleanupBatch:
         two Reebok ones are pinned; the rule still has to read the word."""
         assert classify("Паричник WOR WALLET") == "wallets"
         assert classify("parichnik") == "wallets"
+
+
+class TestTheOpremaShelfRemainder:
+    """The words left unread under Опрема, read on 2026-12-01.
+
+    „Опрема" means equipment, names no article, and classifies to the
+    `accessories` parent -- which is the honest answer for the shelf and no
+    answer at all for the product on it. 90 products sat there. These are
+    the ones a word could reach; the skis, ski poles and bicycles among
+    them still have no leaf to go to, and a rule must not invent one.
+
+    Measured over 38 495 live title/url pairs: 26 change, 16 from no
+    category and 10 from the `accessories` parent. Not one moves between
+    leaves and not one loses a category.
+    """
+
+    def test_a_single_pair_of_football_socks(self):
+        """megasport writes the singular. The plural forms were already
+        here, so one pair of штуцни had no category and a three-pack did."""
+        assert classify("ШТУЦНА АДИДАС - Е 19298") == "socks"
+        assert classify("Штуцни Nike") == "socks"
+
+    def test_givovas_italian_label_for_the_same_sock(self):
+        assert classify("GIVOVA CALZA CALCIO") == "socks"
+
+    def test_one_weight_and_two(self):
+        """`tegovi` was here and `teg` was not, so both Kettler weights --
+        sold as "ТЕГ КЕТЛЕР 2*0.5" -- classified to nothing."""
+        assert classify("ТЕГ КЕТЛЕР 2*0.5 - 7361-400") == "balls_training"
+        assert classify("Тегови 2x5kg") == "balls_training"
+
+    def test_the_knee_pad_and_the_shin_guard_strap(self):
+        """Givova prints the Italian, Lonsdale the boxing trade name, and
+        Nike's strap reached only the parent umbrella."""
+        assert classify("GINOCCHIERA LIGHT-RED") == "protective_gear"
+        assert classify("Lonsdale Curved Strike Shield") == "protective_gear"
+        assert classify("Nike Guard Stay 2") == "protective_gear"
+
+    def test_megasports_abbreviation_for_goggles(self):
+        """It prints "НАОЧ. АРЕНА" and nothing longer. Here and not in
+        `swim_gear`, because that is where the unqualified word already
+        goes -- `наочари за пливање` is what sends a pair to the water."""
+        assert classify("НАОЧ. АРЕНА 92395-95") == "protective_gear"
+        assert classify("Наочари за пливање Arena") == "swim_gear"
+
+    def test_a_balaclava_is_headwear_and_not_eyewear(self):
+        """Beside `podkapa` and the neck warmers: cloth worn on the head.
+        Brugi's фантомка and Icepeak's ski mask are both fabric."""
+        assert classify("BRUGI SKI FANTOMKA/CRNA") == "caps_hats"
+        assert classify("ICEPEAK HARRELL KD SKI MASKA/CRNA") == "caps_hats"
+
+    def test_a_face_mask_is_still_not_a_balaclava(self):
+        """`ski maska` is a phrase for that reason -- a bare `maska` would
+        have taken the face masks `other_accessories` claims."""
+        assert classify("Заштитна маска за лице") == "other_accessories"
+
+    def test_the_oddments_with_no_leaf_of_their_own(self):
+        """A net, a scoreboard, whistles, a suitcase cover. One or two
+        products each; a leaf apiece would be absurd, but the parent bucket
+        told a shopper only that a scoreboard is an accessory."""
+        assert classify("Mreza za kosh HEAVY DUTY") == "other_accessories"
+        assert classify("Semafor Tibhar / point counter Basic") == \
+            "other_accessories"
+        assert classify("СВИРЧИЊА") == "other_accessories"
+        assert classify("J2C LUGGAGE COVER") == "other_accessories"
+
+    def test_the_dog_collar_on_the_same_shelf_stays_excluded(self):
+        """It sits beside the whistles under Опрема and is already an
+        EXCLUDED_PHRASE -- the catalogue does not sell pet supplies. A
+        keyword reaching for it would be arguing with that decision, so
+        there is deliberately none."""
+        from mkagg.taxonomy import is_excluded
+
+        assert is_excluded("adidas PET огрлица PET COLLAR")
+        assert classify("adidas PET огрлица PET COLLAR") is None
+
+    def test_crep_protect_sells_the_spray_as_capsules(self):
+        assert classify("Crep Protect Капсули Pills") == "other_accessories"
+
+    def test_the_skis_are_left_alone(self):
+        """A ski is not an accessory, a garment, a shoe or a bottle, and
+        the taxonomy has no leaf for one. NULL is the honest answer until
+        a leaf exists, so no rule here may claim them -- their shelf still
+        places them in the `accessory` vertical and no further."""
+        assert classify("Elan Skii Element 74 Black Ls El 10.0 Gw") is None
+        assert classify("Elan Ski Stapovi Hotrod Black 2021") is None
+        assert classify("Elan Palki Hot Rod White 2018") is None
+        assert classify("Max Velosiped Hoonigan Fsl 12.0 29") is None
+
+    def test_ski_trousers_and_leggings_are_still_garments(self):
+        """The ski words that already meant a garment keep meaning one --
+        `ski maska` must not have widened `ski` into a category."""
+        assert classify("Ски панталони Icepeak") == "trousers"
+        assert classify("Ski helanki Brugi") == "leggings"
+
+
+class TestSpaldingsTfIsNotTurf:
+    """Basketballs filed as football boots, found on 2026-12-01.
+
+    `tf` is in the `cleats` rule because it is the turf marker on Nike's
+    and adidas's boots. Spalding prints the same two letters for "True
+    Flight", so every one of its balls matched it: 14 live titles sat in
+    Копачки, which is worse than the no-category the Опрема shelf gave the
+    rest -- a wrong leaf is invisible, and a missing one reaches the review
+    file.
+
+    Measured: 16 titles move, 14 out of `cleats` and 2 from no category.
+    Nothing else in the catalogue changes.
+    """
+
+    def test_a_spalding_ball_is_not_a_boot(self):
+        assert classify("Баскет SPALDING TF-1000") == "balls_training"
+        assert classify("SPALDING TF-150 EUROLEAGUE REPLICA S.7") == \
+            "balls_training"
+        assert classify("Баскет SPALDING REACT TF-250") == "balls_training"
+        assert classify("SPALDING VARSITY TF-150 OUTDOOR S.7") == \
+            "balls_training"
+
+    def test_turf_boots_still_read_as_cleats(self):
+        """The marker keeps working where it means what it says."""
+        assert classify("Nike Mercurial Vapor 15 Club TF") == "cleats"
+        assert classify("adidas Predator Club TF") == "cleats"
+        assert classify("Копачки X Crazyfast FG") == "cleats"
+
+    def test_the_rule_is_brand_adjacent_not_a_bare_brand(self):
+        """This rule runs before the footwear ones, so a bare `spalding`
+        would file a Spalding shoe as a ball. The phrases require the brand
+        beside a ball word."""
+        assert classify("Spalding Patiki Low Top") != "balls_training"
+
+    def test_a_bare_basket_is_not_a_ball(self):
+        """It is a sneaker, a jersey and a pair of shorts far more often:
+        8 t-shirts, 5 shorts and 4 sneakers carry the word today."""
+        assert classify("Puma Basket Classic XXI") != "balls_training"
+        assert classify("Маица Basketball Jersey") != "balls_training"
