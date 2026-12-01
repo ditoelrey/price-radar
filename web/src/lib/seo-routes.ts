@@ -1,0 +1,134 @@
+import {
+  CONCENTRATIONS,
+  GENDER_COLUMNS,
+  VERTICALS,
+  listingHref,
+} from "@/lib/navigation";
+
+/**
+ * Every URL on this site that is not a product, in one list.
+ *
+ * `sitemap.ts` and `llms.txt` both need to enumerate the browsable pages,
+ * and they need the same answer. Built from `navigation.ts` rather than
+ * written out, so adding a category leaf to the menu puts it in the
+ * sitemap in the same commit instead of in a later one nobody remembers.
+ */
+
+export type SeoRoute = {
+  path: string;
+  /** What the page is, for `llms.txt`. The sitemap ignores it. */
+  label: string;
+  /** Roughly how often the page's content moves. */
+  changeFrequency: "daily" | "weekly" | "monthly" | "yearly";
+  priority: number;
+};
+
+/**
+ * The informational and legal pages.
+ *
+ * Empty on purpose and kept as its own exported list: the Macedonian copy
+ * for /za-nas, /kontakt, /politika-na-privatnost and /uslovi-za-koristenje
+ * is being written, and when those routes land the only edit needed here
+ * is a line each. Nothing else in this file or in `sitemap.ts` has to be
+ * touched, and `llms.txt` picks them up in the same pass.
+ */
+export const STATIC_ROUTES: ReadonlyArray<SeoRoute> = [
+  // { path: "/za-nas", label: "За нас", changeFrequency: "monthly", priority: 0.5 },
+  // { path: "/kontakt", label: "Контакт", changeFrequency: "yearly", priority: 0.3 },
+  // { path: "/politika-na-privatnost", label: "Политика на приватност",
+  //   changeFrequency: "yearly", priority: 0.3 },
+  // { path: "/uslovi-za-koristenje", label: "Услови за користење",
+  //   changeFrequency: "yearly", priority: 0.3 },
+];
+
+/**
+ * The browsable catalogue: each vertical, each of its leaves, and each
+ * gender within them.
+ *
+ * Daily, all of it, because that is how often the crawl moves the prices
+ * these pages are made of. The priorities rank by how much of the
+ * catalogue a page covers, which is also roughly how likely it is to be
+ * the better landing page for a broad query.
+ */
+export function catalogueRoutes(): SeoRoute[] {
+  const routes: SeoRoute[] = [
+    { path: "/", label: "Почетна", changeFrequency: "daily", priority: 1 },
+    {
+      path: listingHref({ kind: "all", sort: "savings" }),
+      label: "Сите попусти",
+      changeFrequency: "daily",
+      priority: 0.9,
+    },
+  ];
+
+  for (const vertical of VERTICALS) {
+    if (vertical.status !== "live") continue;
+
+    routes.push({
+      path: listingHref({ kind: vertical.kind }),
+      label: vertical.label,
+      changeFrequency: "daily",
+      priority: 0.9,
+    });
+
+    // The fragrance vertical has one category leaf and narrows by strength
+    // instead, so its menu entries are concentrations. Following the menu
+    // here is the point: these are the URLs the site itself links to, and
+    // a sitemap listing pages nothing links to is a sitemap of orphans.
+    if (vertical.byConcentration) {
+      for (const c of CONCENTRATIONS) {
+        routes.push({
+          path: listingHref({
+            kind: vertical.kind,
+            concentration: c.value,
+          }),
+          label: `${vertical.label} — ${c.label}`,
+          changeFrequency: "daily",
+          priority: 0.7,
+        });
+      }
+    }
+
+    for (const category of vertical.categories ?? []) {
+      routes.push({
+        path: listingHref({ kind: vertical.kind, category: category.slug }),
+        label: `${vertical.label} — ${category.label}`,
+        changeFrequency: "daily",
+        priority: 0.8,
+      });
+    }
+
+    // Gender only where the vertical's own menu offers it. Опрема is sold
+    // by age rather than by department, and a /products?kind=accessory&
+    // gender=men URL that no menu links to is a page for a crawler and
+    // nobody else.
+    if (!vertical.genderColumns) continue;
+    for (const gender of GENDER_COLUMNS) {
+      routes.push({
+        path: listingHref({ kind: vertical.kind, gender: gender.slug }),
+        label: `${vertical.label} — ${gender.label}`,
+        changeFrequency: "daily",
+        priority: 0.7,
+      });
+      for (const category of vertical.categories ?? []) {
+        routes.push({
+          path: listingHref({
+            kind: vertical.kind,
+            category: category.slug,
+            gender: gender.slug,
+          }),
+          label: `${gender.label} — ${category.label}`,
+          changeFrequency: "daily",
+          priority: 0.6,
+        });
+      }
+    }
+  }
+
+  return routes;
+}
+
+/** Everything that is not a product page. */
+export function nonProductRoutes(): SeoRoute[] {
+  return [...catalogueRoutes(), ...STATIC_ROUTES];
+}

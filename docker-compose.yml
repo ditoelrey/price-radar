@@ -20,6 +20,14 @@ services:
       interval: 3s
       timeout: 3s
       retries: 20
+    # The crawl is unattended and this is what it writes to. `ingest` and
+    # `api` have carried this since they were added; the two services they
+    # both depend on did not, so a laptop sleeping through the night took
+    # the database down and brought the crawler back up alone to fail
+    # against it. Nearly happened on 2026-12-01: ingest restarted itself at
+    # 01:34 and postgres had to be started by hand at 01:37, 23 minutes
+    # before the sweep.
+    restart: unless-stopped
 
   # Applies db/migrations in version order, then exits.
   #   docker compose run --rm flyway migrate
@@ -105,6 +113,9 @@ services:
       interval: 3s
       timeout: 3s
       retries: 10
+    # As for postgres: the nightly queue lives here, and a crawler that
+    # restarts without it has nowhere to put its jobs.
+    restart: unless-stopped
 
   # The nightly crawl. Behind a profile, so `docker compose up` brings up
   # the site without anything reaching out to a shop: start it deliberately
@@ -146,6 +157,17 @@ services:
       # Set to 1 for the first run, to watch one crawl without waiting for
       # 02:00.
       RUN_ON_START: ${RUN_ON_START:-0}
+      # The storefront caches prices until it is told they changed, so the
+      # sweep posts to /api/revalidate when it finishes. Both must be set:
+      # with no secret the crawl prints a line and carries on, and the site
+      # falls back to CATALOG_MAX_AGE, which is an hour of staleness rather
+      # than none.
+      STOREFRONT_URL: ${STOREFRONT_URL:-http://host.docker.internal:3000}
+      REVALIDATE_SECRET: ${REVALIDATE_SECRET:-}
+    extra_hosts:
+      # The storefront is a dev server on the host for now, not a service
+      # here. Drop this line once `web` is containerised.
+      - "host.docker.internal:host-gateway"
     volumes:
       # The raw HTML archive is what lets a parser bug be diagnosed after
       # the shop has redesigned the page, so it outlives the container.

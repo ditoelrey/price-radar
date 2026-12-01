@@ -3,12 +3,12 @@ import { AlertCircle, Check } from "lucide-react";
 import type { Offer, OfferVariant } from "@/lib/api";
 import {
   discountPercent,
-  formatCheckedAt,
   formatMoney,
   formatSizeEu,
   sizeDisplayLabel,
   stockLabel,
 } from "@/lib/format";
+import { CheckedAt } from "@/components/catalog/checked-at";
 import { Badge } from "@/components/ui/badge";
 import { MerchantLogo } from "@/components/catalog/merchant-logo";
 import { Button } from "@/components/ui/button";
@@ -160,9 +160,12 @@ export function OfferRow({
             are the least reliable thing on the page; quoting a total built
             on them, and then explaining the build, put the weakest number
             we have in the most prominent place. */}
-        {/* Honest UI: the check time sits next to the price, not in a footnote. */}
+        {/* Honest UI: the check time sits next to the price, not in a
+            footnote -- and it is computed in the browser, so a cached copy
+            of this row cannot go on insisting the price was checked four
+            minutes ago. See `CheckedAt`. */}
         <p className="text-xs text-muted-foreground">
-          {formatCheckedAt(variant.checkedAt)}
+          <CheckedAt iso={variant.checkedAt} />
         </p>
       </div>
 

@@ -141,6 +141,26 @@ public class ProductController {
      * sidebar can ask "which brands would this page offer" and get an answer
      * that matches the page.
      */
+    /**
+     * The product URLs a sitemap should list, one page at a time.
+     *
+     * <p>Not a listing endpoint: no filters, no sort, no prices, and a much
+     * larger page size than {@code /products} allows, because the caller is
+     * generating {@code sitemap.xml} and has to walk all 32 000 of them.
+     * The response carries the full count as well as the page, so the
+     * caller can declare its sitemap index before fetching any chunk.
+     *
+     * <p>Only products with a live offer appear. A sitemap is a claim that a
+     * URL is worth indexing, and a comparison page with nothing to compare
+     * is not.
+     */
+    @GetMapping("/sitemap/products")
+    public Dtos.SitemapPage sitemapProducts(
+            @RequestParam(defaultValue = "0") @Min(0) int offset,
+            @RequestParam(defaultValue = "5000") @Min(1) @Max(20000) int limit) {
+        return catalog.sitemapProducts(offset, limit);
+    }
+
     @GetMapping("/brands")
     public List<Dtos.BrandFacet> brands(
             @RequestParam(required = false) String q,

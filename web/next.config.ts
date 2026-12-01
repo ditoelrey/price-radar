@@ -37,6 +37,33 @@ const nextConfig: NextConfig = {
   // would need editing every time a merchant is added — and would fail
   // closed, blanking that shop's photos with no error anywhere.
   images: { unoptimized: true },
+
+  experimental: {
+    /**
+     * The client-side Router Cache, held at zero on purpose.
+     *
+     * A prefetched route payload is reused for this many seconds after a
+     * client navigation, with no request to the server. For a page of
+     * prices that is the same failure as a stale Data Cache entry, moved
+     * into the browser: a shopper who opened Обувки, went back and opened
+     * it again would be shown the payload from the first visit, and no
+     * amount of invalidating on the server would reach it.
+     *
+     * `dynamic: 0` is already the default. It is written out because it is
+     * the setting this site depends on, and a default that moves in a
+     * minor release would take the freshness guarantee with it silently.
+     *
+     * `static` is left alone: Next refuses anything below 30 seconds for
+     * it, and every route here is dynamic anyway, so pinning it would be
+     * a number that looks meaningful and governs nothing.
+     *
+     * This is the Router Cache only. Prefetching still happens and is still
+     * worth having: it warms the server's own caches and fetches the
+     * loading state, and what it is not allowed to do is answer a later
+     * navigation from a copy of the page this shopper has already seen.
+     */
+    staleTimes: { dynamic: 0 },
+  },
 };
 
 export default nextConfig;

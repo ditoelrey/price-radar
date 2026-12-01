@@ -54,6 +54,10 @@ DSN = os.environ.get(
 REDIS_URL = os.environ.get("REDIS_URL")
 ARCHIVE = Path(os.environ.get("RAW_ARCHIVE", ROOT.parent / "raw_snapshots"))
 MEDIA = Path(os.environ.get("MEDIA_ROOT", ROOT.parent / "media"))
+#: Where the Next.js storefront answers, for the cache purge at the end of
+#: a sweep. Only used by `revalidate`, and only when REVALIDATE_SECRET is
+#: set as well.
+STOREFRONT_URL = os.environ.get("STOREFRONT_URL", "http://web:3000")
 USER_AGENT = os.environ.get("CRAWLER_USER_AGENT", DEFAULT_USER_AGENT)
 
 
@@ -306,6 +310,53 @@ def cmd_derive(args) -> int:
     return 0
 
 
+def cmd_revalidate(args) -> int:
+    """Tell the storefront its cached prices are out of date.
+
+    The storefront caches every price-bearing API response under one tag
+    and does not expire it on a clock, because Next's Data Cache answers
+    the first request after expiry with the *old* entry while it fetches a
+    new one behind it. Prices move once a night, so a timed cache meant the
+    first visitor to each category every morning was shown yesterday's
+    figures -- and yesterday's „Проверена пред" beside them -- and today's
+    only if they pressed F5. See the note on `catalogCache` in
+    `web/src/lib/api.ts`.
+
+    So the crawl says when it is done, and that is this. It runs after the
+    whole sweep rather than after each shop: eight purges would each
+    invalidate everything the previous one had just let the site rebuild.
+
+    Unset `REVALIDATE_SECRET` and this prints and does nothing. A crawl must
+    not fail over a cache hint, and a developer running the pipeline against
+    a laptop has no storefront to tell.
+    """
+    secret = os.environ.get("REVALIDATE_SECRET")
+    if not secret:
+        print("  revalidate: REVALIDATE_SECRET unset, nothing to notify")
+        return 0
+
+    url = f"{STOREFRONT_URL.rstrip('/')}/api/revalidate"
+    import urllib.error
+    import urllib.request
+
+    request = urllib.request.Request(
+        url, data=b"", method="POST",
+        headers={"x-revalidate-secret": secret,
+                 "content-type": "application/json"})
+    try:
+        with urllib.request.urlopen(request, timeout=20) as response:
+            print(f"  revalidate: {url} -> {response.status}")
+        return 0
+    except urllib.error.HTTPError as exc:
+        # Loud, but not fatal. The catalogue is correct in Postgres either
+        # way; what is wrong is how long the site takes to notice, and the
+        # safety net in `catalogCache` bounds that.
+        print(f"  revalidate FAILED: {url} -> {exc.code} {exc.reason}")
+    except Exception as exc:                        # noqa: BLE001
+        print(f"  revalidate FAILED: {url} -> {exc}")
+    return 0
+
+
 def cmd_probe(args) -> int:
     fetcher = build_fetcher(args.rps)
     # Probing shares one scope with `serve` because the two do the same
@@ -409,7 +460,7 @@ def main() -> int:
     for name, fn in (("discover", cmd_discover), ("probe", cmd_probe),
                      ("images", cmd_images), ("serve", cmd_serve),
                      ("facets", cmd_facets), ("derive", cmd_derive),
-                     ("review", cmd_review)):
+                     ("review", cmd_review), ("revalidate", cmd_revalidate)):
         p = sub.add_parser(name)
         p.set_defaults(fn=fn)
         p.add_argument("-m", "--merchant", action="append",

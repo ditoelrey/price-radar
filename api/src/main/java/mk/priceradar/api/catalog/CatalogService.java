@@ -270,6 +270,23 @@ public class CatalogService {
      * shops at two prices, which is a real state -- 79 fragrances qualify
      * against 1 433 pairs of shoes.
      */
+    /**
+     * One page of the sitemap's product list.
+     *
+     * <p>Exposed as a cursor walk rather than a single list because the
+     * caller is a build step generating {@code sitemap.xml}, and a
+     * 32 000-row response is a thing to stream in pages, not to hold twice
+     * in memory on both sides of an HTTP hop.
+     */
+    public Dtos.SitemapPage sitemapProducts(int offset, int limit) {
+        var entries = repository.findSitemapProducts(country, offset, limit)
+                .stream()
+                .map(row -> new Dtos.SitemapEntry(row.slug(), row.lastModified()))
+                .toList();
+        return new Dtos.SitemapPage(
+                repository.countSitemapProducts(country), entries);
+    }
+
     public Optional<Dtos.SpreadDeal> spreadDeal(String kind) {
         return repository.findSpreadDeal(kind).map(row -> new Dtos.SpreadDeal(
                 row.slug(), row.name(), row.brand(), row.categoryMk(),

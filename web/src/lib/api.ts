@@ -15,6 +15,51 @@
 const API_BASE =
   process.env.API_BASE_URL?.replace(/\/$/, "") ?? "http://localhost:8080";
 
+/**
+ * The cache tag every price-bearing response carries.
+ *
+ * One tag, not one per category. What changes the prices is a crawl, and a
+ * crawl changes all of them at once, so there is nothing a finer tag would
+ * let us keep.
+ */
+export const CATALOG_TAG = "catalog";
+
+/**
+ * How the catalogue is cached, and why it is not a short `revalidate`.
+ *
+ * It used to be `next: { revalidate: 60 }`, which looks conservative and is
+ * the wrong shape for this data. Next's Data Cache is
+ * stale-while-revalidate: once an entry is past its window the *next*
+ * request is served the old entry while a fresh one is fetched behind it.
+ * Prices change once a night, so by morning every entry is hours past 60
+ * seconds, and the first visitor to each category got yesterday's prices
+ * and yesterday's „Проверена пред" — then saw today's only on F5, and then
+ * hit exactly the same thing on the next category. Shortening the window
+ * does not help: it makes the stale serve more frequent, not less.
+ *
+ * So the cache is invalidated by event, not by clock. Entries do not expire
+ * on their own; the crawl purges this tag when it finishes (see
+ * `/api/revalidate` and `run_pipeline.py revalidate`), and the first request
+ * after that is a real miss rather than a stale hit.
+ *
+ * `CATALOG_MAX_AGE` is only the safety net for a purge that never arrives --
+ * a crawl that died, a secret that was never set. An hour of staleness after
+ * a missed purge, and one stale-first serve to pay for it, is the lesser
+ * failure. Set `CATALOG_MAX_AGE=false` to disable it once the hook is
+ * trusted in production.
+ */
+const CATALOG_MAX_AGE: number | false = (() => {
+  const raw = process.env.CATALOG_MAX_AGE;
+  if (raw === "false") return false;
+  const parsed = Number(raw);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : 3600;
+})();
+
+/** The cache directives for anything whose answer a crawl can change. */
+function catalogCache(): RequestInit {
+  return { next: { tags: [CATALOG_TAG], revalidate: CATALOG_MAX_AGE } };
+}
+
 /** Integer money plus its exponent. MKD has none: 2863 means 2 863 denars. */
 export type Money = {
   amountMinor: number;
@@ -362,9 +407,7 @@ function buildQuery(params: Record<string, string | number | undefined>) {
 async function get<T>(path: string): Promise<T> {
   const response = await fetch(`${API_BASE}${path}`, {
     headers: { Accept: "application/json" },
-    // Prices move. A short revalidate keeps listing pages cheap without
-    // serving a figure that is materially older than the API's own data.
-    next: { revalidate: 60 },
+    ...catalogCache(),
   });
   if (!response.ok) {
     throw new Error(`API ${response.status} for ${path}`);
@@ -460,7 +503,7 @@ export async function fetchSpreadDeal(
   try {
     const response = await fetch(
       `${API_BASE}/api/v1/deals/spread?kind=${encodeURIComponent(kind)}`,
-      { headers: { Accept: "application/json" }, next: { revalidate: 300 } },
+      { headers: { Accept: "application/json" }, ...catalogCache() },
     );
     if (!response.ok) return null;
     return (await response.json()) as SpreadDeal;
@@ -477,11 +520,53 @@ export async function getProduct(
 ): Promise<ProductDetail | null> {
   const response = await fetch(
     `${API_BASE}/api/v1/products/${encodeURIComponent(slug)}${buildQuery({ sizeEu, size })}`,
-    { headers: { Accept: "application/json" }, next: { revalidate: 60 } },
+    { headers: { Accept: "application/json" }, ...catalogCache() },
   );
   if (response.status === 404) return null;
   if (!response.ok) throw new Error(`API ${response.status} for ${slug}`);
   return (await response.json()) as ProductDetail;
+}
+
+/** One product URL for the sitemap, and when anything behind it last moved. */
+export type SitemapEntry = {
+  slug: string;
+  lastModified: string | null;
+};
+
+export type SitemapPage = {
+  /** Every product with a live offer, not just this page's worth. */
+  total: number;
+  items: SitemapEntry[];
+};
+
+/**
+ * One chunk of the sitemap's product list.
+ *
+ * Not tagged with `CATALOG_TAG` and not cached at all. It is read by
+ * `sitemap.ts` during a build or a background regeneration, where there is
+ * no request to amortise a cache over, and a 10 000-row response held in
+ * the Data Cache would evict a great deal of what shoppers are actually
+ * waiting on.
+ *
+ * Returns an empty page rather than throwing when the API cannot answer.
+ * A sitemap is a hint: serving one that is missing its products is
+ * recoverable on the next regeneration, and failing the route means
+ * /sitemap.xml returns a 500 to every crawler until someone notices.
+ */
+export async function fetchSitemapProducts(
+  offset: number,
+  limit: number,
+): Promise<SitemapPage> {
+  try {
+    const response = await fetch(
+      `${API_BASE}/api/v1/sitemap/products?offset=${offset}&limit=${limit}`,
+      { headers: { Accept: "application/json" }, cache: "no-store" },
+    );
+    if (!response.ok) return { total: 0, items: [] };
+    return (await response.json()) as SitemapPage;
+  } catch {
+    return { total: 0, items: [] };
+  }
 }
 
 /** Where an outbound click goes. Our endpoint logs it, then 302s to the shop. */

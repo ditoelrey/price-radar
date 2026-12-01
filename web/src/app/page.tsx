@@ -1,3 +1,5 @@
+import type { Metadata } from "next";
+
 import { ProductCard } from "@/components/catalog/product-card";
 import { DealCarousel } from "@/components/home/deal-carousel";
 import { HeroSearch } from "@/components/home/hero-search";
@@ -8,6 +10,8 @@ import {
 } from "@/components/home/savings-tabs";
 import { SiteFooter } from "@/components/site-footer";
 import { SiteHeader } from "@/components/site-header";
+import { StructuredData } from "@/components/structured-data";
+import { homeLd, organizationLd, websiteLd } from "@/lib/structured-data";
 import {
   fetchShopCount,
   fetchSpreadDeal,
@@ -18,6 +22,20 @@ import { groupDigits } from "@/lib/format";
 import { listingHref } from "@/lib/navigation";
 
 export const dynamic = "force-dynamic";
+
+/**
+ * The home page's own canonical.
+ *
+ * Everything else inherits title and description from the root layout,
+ * but a canonical cannot be inherited -- `metadataBase` resolves a
+ * relative one, it does not invent it. Without this the origin's most
+ * linked-to page was the only one shipping no `rel="canonical"`, which is
+ * how `https://topcena.mk` and `https://topcena.mk/` and any tracking
+ * parameter anyone pastes become separate pages to a crawler.
+ */
+export const metadata: Metadata = {
+  alternates: { canonical: "/" },
+};
 
 /**
  * The home page.
@@ -138,6 +156,11 @@ export default async function Home() {
 
   return (
     <div className="flex min-h-screen flex-col">
+      {/* The site's identity, said once on the page that is most often
+          the one an answer engine lands on first. WebSite carries the
+          SearchAction, which is what lets a search box for this site
+          appear in a result. */}
+      <StructuredData nodes={[organizationLd(), websiteLd(), homeLd()]} />
       <SiteHeader />
 
       <main className="flex-1">

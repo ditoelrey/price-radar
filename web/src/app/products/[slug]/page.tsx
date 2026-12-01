@@ -15,7 +15,10 @@ import { SizePicker } from "@/components/catalog/size-picker";
 import { SiteFooter } from "@/components/site-footer";
 import { SiteHeader } from "@/components/site-header";
 import { Badge } from "@/components/ui/badge";
+import { StructuredData } from "@/components/structured-data";
 import { VERTICALS, listingHref } from "@/lib/navigation";
+import { SITE_NAME, absolute } from "@/lib/site";
+import { breadcrumbLd, productLd } from "@/lib/structured-data";
 import { cn } from "@/lib/utils";
 
 export const dynamic = "force-dynamic";
@@ -50,11 +53,33 @@ export async function generateMetadata({
   const from = product.lowestPrice
     ? ` од ${formatMoney(product.lowestPrice)}`
     : "";
+  const title = `${product.name}${from}`;
+  const description = product.lowestPrice
+    ? `Спореди ${plural(product.offerCount, "понуда", "понуди")} за ${product.name} низ ${plural(product.merchantCount, "продавница", "продавници")} во Македонија.`
+    : `${product.name} — моментално ниту една продавница што ја следиме го нема овој производ.`;
+  // The bare slug, never the size the visitor happened to pick. `?size=44`
+  // and `?sizeEu=42` are the same product page with one column filtered,
+  // and each of a shoe's thirty sizes indexed separately is thirty
+  // near-duplicates competing with the page that should rank.
+  const canonical = `/products/${product.slug}`;
+
   return {
-    title: `${product.name}${from}`,
-    description: product.lowestPrice
-      ? `Спореди ${plural(product.offerCount, "понуда", "понуди")} за ${product.name} низ ${plural(product.merchantCount, "продавница", "продавници")} во Македонија.`
-      : `${product.name} — моментално ниту една продавница што ја следиме го нема овој производ.`,
+    title,
+    description,
+    alternates: { canonical },
+    openGraph: {
+      title,
+      description,
+      url: absolute(canonical),
+      type: "website",
+      ...(product.imageUrl ? { images: [{ url: product.imageUrl }] } : {}),
+    },
+    twitter: {
+      card: product.imageUrl ? "summary_large_image" : "summary",
+      title,
+      description,
+      ...(product.imageUrl ? { images: [product.imageUrl] } : {}),
+    },
   };
 }
 
@@ -316,8 +341,33 @@ export default async function ProductDetailPage({
         }))
       : null;
 
+  // The canonical page, not this filtered view of it: the JSON-LD has to
+  // describe the URL a crawler should hold, and `?size=44` is not it.
+  const canonicalUrl = absolute(`/products/${product.slug}`);
+
   return (
     <div className="flex min-h-screen flex-col">
+      {/* Product + AggregateOffer: the price band across shops, with each
+          shop named as the seller of its own offer. This is the page an
+          answer engine is looking for when someone asks where something is
+          cheapest, and the markup is what lets it answer with a number it
+          can attribute. See `lib/structured-data` for why our own URL, not
+          the shop's, is on every Offer. */}
+      <StructuredData
+        nodes={[
+          breadcrumbLd([
+            { name: "Почетна", path: "/" },
+            ...(vertical
+              ? [{ name: vertical.label, path: listingHref({ kind: vertical.kind }) }]
+              : []),
+            ...(product.categoryMk && product.category
+              ? [{ name: product.categoryMk, path: listingHref(trailScope) }]
+              : []),
+            { name: product.name, path: `/products/${product.slug}` },
+          ]),
+          productLd(product, canonicalUrl),
+        ]}
+      />
       <SiteHeader />
 
       <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 sm:px-6">

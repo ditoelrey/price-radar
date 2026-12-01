@@ -20,6 +20,7 @@ import {
   CONCENTRATIONS,
   GENDER_COLUMNS,
   GENDER_LABEL_MK,
+  VERTICALS,
   categoriesFor,
   listingHref,
   listingTitle,
@@ -45,7 +46,11 @@ import { ProductCard } from "@/components/catalog/product-card";
 import { PaginationBar } from "@/components/catalog/pagination-bar";
 import { SiteFooter } from "@/components/site-footer";
 import { SiteHeader } from "@/components/site-header";
+import { StructuredData } from "@/components/structured-data";
 import { Button } from "@/components/ui/button";
+import { listingCanonical } from "@/lib/canonical";
+import { SITE_NAME, absolute } from "@/lib/site";
+import { breadcrumbLd, collectionLd } from "@/lib/structured-data";
 
 export const dynamic = "force-dynamic";
 
@@ -69,6 +74,41 @@ function one(value: string | string[] | undefined): string | undefined {
 }
 
 /**
+ * The URL's filter state, read once.
+ *
+ * Extracted because `generateMetadata` needs exactly the same reading as
+ * the page body does: the canonical and the `noindex` decision are made
+ * from these fields, and a second, slightly different parse is how a page
+ * ends up canonicalising to a URL it is not.
+ *
+ * Every group is a list. A single value is a one-element list, so a link
+ * written before the multi-select -- a menu leaf, a breadcrumb, anything
+ * shared -- still means what it meant.
+ */
+function readFilters(params: Awaited<SearchParams>): Filters {
+  return {
+    q: one(params.q),
+    // Passed through rather than validated against the taxonomy: an unknown
+    // value matches no row and the shopper gets an empty listing, which is
+    // the truthful answer, and validating would mean this page kept its own
+    // copy of a tree that lives in the database.
+    kind: one(params.kind),
+    concentration: one(params.concentration),
+    // Validated, unlike the rest: an unknown sort would travel to the API to
+    // be ignored there while the control showed a choice the page is not
+    // using. Undefined is a real state -- the API's own default ordering.
+    sort: isSortKey(one(params.sort)) ? one(params.sort) : undefined,
+    gender: readList(params.gender),
+    category: readList(params.category),
+    brand: readList(params.brand),
+    shop: readList(params.shop),
+    price: readList(params.price),
+    sizeEu: readList(params.sizeEu),
+    size: readList(params.size),
+  } as Filters;
+}
+
+/**
  * The tab says what the page says.
  *
  * The listing had no metadata of its own, so every one of them -- a
@@ -82,15 +122,36 @@ export async function generateMetadata({
   searchParams: SearchParams;
 }): Promise<Metadata> {
   const params = await searchParams;
-  const sort = one(params.sort);
+  const filters = readFilters(params);
+  const page = Number(one(params.page) ?? 0) || 0;
+  const title = listingTitle({
+    q: filters.q,
+    kind: filters.kind,
+    category: filters.category,
+    gender: filters.gender,
+    sort: filters.sort,
+  });
+  const { path, indexable } = listingCanonical(filters, page);
+
+  const description = filters.q
+    ? `Резултати за „${filters.q}" — споредба на цени од македонските продавници на ${SITE_NAME}.`
+    : `${title} од македонските продавници, подредени од најниска кон највисоката цена. ` +
+      "Цените се проверуваат секоја ноќ.";
+
   return {
-    title: listingTitle({
-      q: one(params.q),
-      kind: one(params.kind),
-      category: readList(params.category),
-      gender: readList(params.gender),
-      sort: isSortKey(sort) ? sort : undefined,
-    }),
+    title,
+    description,
+    // Self-referencing where the page is a destination, and pointing up at
+    // the page it refines where it is not. See `lib/canonical`.
+    alternates: { canonical: path },
+    robots: indexable
+      ? undefined
+      : // Follow, not nofollow: the products behind a filtered view are
+        // worth discovering even though the view itself is a near-copy of
+        // the listing above it.
+        { index: false, follow: true },
+    openGraph: { title, description, url: absolute(path), type: "website" },
+    twitter: { title, description },
   };
 }
 
@@ -118,29 +179,7 @@ export default async function ProductsPage({
   searchParams: SearchParams;
 }) {
   const params = await searchParams;
-  // Every group is a list. A single value is a one-element list, so a link
-  // written before the multi-select -- a menu leaf, a breadcrumb, anything
-  // shared -- still means what it meant.
-  const filters: Filters = {
-    q: one(params.q),
-    // Passed through rather than validated against the taxonomy: an unknown
-    // value matches no row and the shopper gets an empty listing, which is
-    // the truthful answer, and validating would mean this page kept its own
-    // copy of a tree that lives in the database.
-    kind: one(params.kind),
-    concentration: one(params.concentration),
-    // Validated, unlike the rest: an unknown sort would travel to the API to
-    // be ignored there while the control showed a choice the page is not
-    // using. Undefined is a real state -- the API's own default ordering.
-    sort: isSortKey(one(params.sort)) ? one(params.sort) : undefined,
-    gender: readList(params.gender),
-    category: readList(params.category),
-    brand: readList(params.brand),
-    shop: readList(params.shop),
-    price: readList(params.price),
-    sizeEu: readList(params.sizeEu),
-    size: readList(params.size),
-  } as Filters;
+  const filters = readFilters(params);
   const page = Number(one(params.page) ?? 0) || 0;
 
   const query = {
@@ -482,8 +521,42 @@ export default async function ProductsPage({
   const firstEu = filters.sizeEu[0] ? Number(filters.sizeEu[0]) : undefined;
   const firstSize = filters.size[0];
 
+  const vertical = VERTICALS.find((v) => v.kind === filters.kind);
+  const heading = listingTitle({
+    q: filters.q,
+    kind: filters.kind,
+    category: filters.category,
+    gender: filters.gender,
+    sort: filters.sort,
+  });
+  const canonical = listingCanonical(filters, page);
+  // The trail the page itself draws, said again in a form a parser reads.
+  // Only for the pages worth indexing: a breadcrumb on a noindex refinement
+  // describes a route to a page we have just asked not to be listed.
+  const trail = canonical.indexable
+    ? [
+        { name: "Почетна", path: "/" },
+        ...(vertical ? [{ name: vertical.label, path: listingHref({ kind: vertical.kind }) }] : []),
+        { name: heading, path: canonical.path },
+      ]
+    : [];
+
   return (
     <div className="flex min-h-screen flex-col">
+      {canonical.indexable && (
+        <StructuredData
+          nodes={[
+            breadcrumbLd(trail),
+            collectionLd({
+              name: heading,
+              description: `${heading} од македонските продавници на ${SITE_NAME}.`,
+              url: absolute(canonical.path),
+              items: result.items,
+              total: result.total ?? result.items.length,
+            }),
+          ]}
+        />
+      )}
       <SiteHeader query={filters.q} activeKind={filters.kind} />
 
       {/* Every filter control inside this is a link whose click is run as a

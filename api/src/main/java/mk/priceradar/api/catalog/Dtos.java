@@ -130,6 +130,21 @@ public final class Dtos {
                              String dearestShop, String dearestShopSlug) {
     }
 
+    /** A product's place in the sitemap: where it lives and when it moved. */
+    public record SitemapEntry(String slug, java.time.Instant lastModified) {
+    }
+
+    /**
+     * One chunk of the sitemap, and how many there are in all.
+     *
+     * <p>{@code total} travels with every page because the caller has to
+     * know how many sitemap files to declare in the index before it can
+     * fetch any of them, and asking twice for that one number is a second
+     * round trip to learn what the first response already knew.
+     */
+    public record SitemapPage(int total, List<SitemapEntry> items) {
+    }
+
     public record MerchantFacet(String slug, String name, int productCount) {
     }
 

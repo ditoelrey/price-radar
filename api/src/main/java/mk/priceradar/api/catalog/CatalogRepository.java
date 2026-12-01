@@ -1775,6 +1775,67 @@ public class CatalogRepository {
         return out;
     }
 
+    /**
+     * One page of the products a sitemap may list, in a stable order.
+     *
+     * <p>The join to {@code product_price_summary} is what makes this a
+     * sitemap query rather than a dump of the product table. A product
+     * with no summary row, or none with a live merchant behind it, has
+     * nothing to compare: a crawler's budget spent on a page that would
+     * rank on an empty comparison. {@code updated_at} is the greater of
+     * the product's and the summary's, because what usually changes on
+     * these pages is the prices.
+     *
+     * <p>OFFSET rather than a keyset cursor, which is the slower choice
+     * and the right one here. The caller is {@code generateSitemaps}, and
+     * it asks for chunk 4 without having read chunks 0 to 3 -- a cursor
+     * would make each chunk re-walk every chunk before it. The scan is
+     * over 32 000 rows in primary-key order once per cache purge, not per
+     * request. If this catalogue ever reaches the millions, the chunking
+     * should move to id ranges and this comment is the reason why.
+     */
+    private static final String SITEMAP_PRODUCTS = """
+            SELECT p.slug,
+                   greatest(p.updated_at, s.updated_at) AS updated_at
+              FROM product p
+              JOIN product_price_summary s ON s.product_id = p.id
+             WHERE s.country_code = :country
+               AND s.merchant_count > 0
+             ORDER BY p.id
+             OFFSET :offset
+             LIMIT :limit
+            """;
+
+    private static final String SITEMAP_COUNT = """
+            SELECT count(*)
+              FROM product p
+              JOIN product_price_summary s ON s.product_id = p.id
+             WHERE s.country_code = :country
+               AND s.merchant_count > 0
+            """;
+
+    public List<SitemapRow> findSitemapProducts(String country, int offset,
+                                                int limit) {
+        return db.sql(SITEMAP_PRODUCTS)
+                .param("country", country)
+                .param("offset", offset)
+                .param("limit", limit)
+                .query((rs, rowNum) -> new SitemapRow(
+                        rs.getString("slug"),
+                        toInstant(rs, "updated_at")))
+                .list();
+    }
+
+    public int countSitemapProducts(String country) {
+        Integer total = db.sql(SITEMAP_COUNT).param("country", country)
+                .query(Integer.class).single();
+        return total == null ? 0 : total;
+    }
+
+    /** One product's URL and the last time anything behind it moved. */
+    public record SitemapRow(String slug, Instant lastModified) {
+    }
+
     private static Instant toInstant(ResultSet rs, String column) throws SQLException {
         var ts = rs.getTimestamp(column);
         return ts == null ? null : ts.toInstant();

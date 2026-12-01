@@ -74,6 +74,13 @@ crawl() {
     # the catalogue is wrong without it.
     log "deriving categories"
     python -X utf8 /app/scripts/run_pipeline.py derive || log "derive FAILED"
+    # Last, and only once. The storefront holds its cached prices until
+    # something tells it they moved, so until this runs the catalogue is
+    # new in Postgres and old on the site. After `derive`, because a
+    # product whose category has not been settled yet is a product the
+    # site would cache under the wrong listing.
+    log "telling the storefront"
+    python -X utf8 /app/scripts/run_pipeline.py revalidate
     log "crawl finished in $(( ($(date +%s) - started) / 60 )) min"
 }
 
