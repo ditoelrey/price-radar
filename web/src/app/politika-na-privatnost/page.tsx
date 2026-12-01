@@ -1,7 +1,16 @@
 import type { Metadata } from "next";
-import type { ReactNode } from "react";
 
 import { GRID, PageBanner } from "@/components/page-banner";
+import {
+  BODY,
+  List,
+  MEASURE,
+  Mail,
+  P,
+  Section,
+  Site,
+  Sub,
+} from "@/components/page-prose";
 import { SiteFooter } from "@/components/site-footer";
 import { SiteHeader } from "@/components/site-header";
 import { StructuredData } from "@/components/structured-data";
@@ -63,7 +72,9 @@ export default function PrivacyPolicyPage() {
             and the header's logo, so the whole page hangs off one line
             down the left and one down the right. */}
         <div className={`${GRID} py-10 sm:py-14`}>
-          <article>
+          {/* Capped and not centred: the left edge stays on the grid
+              while the line stops in time. See `MEASURE`. */}
+          <article className={MEASURE}>
             <p className="text-sm text-muted-foreground">
               Последно ажурирање: ноември 2026 година
             </p>
@@ -430,90 +441,5 @@ export default function PrivacyPolicyPage() {
 
       <SiteFooter />
     </div>
-  );
-}
-
-/**
- * The reading voice of the page.
- *
- * `text-foreground`, not a tint of it. The tokens here resolve to
- * hsl(222 24% 12%), which is slate-900 to within a percentage point, so
- * this is the crisp dark a legal page wants while staying on the same
- * palette as the rest of the site -- a hard-coded `text-slate-800` would
- * read identically today and then stay black when the dark theme in
- * `globals.css` is switched on.
- *
- * 17px from `sm` up, with 1.75 line height. The measure is wide here --
- * see the note on the container -- and the one thing that keeps a long
- * line findable when the eye returns to the left margin is the leading.
- */
-const BODY = "text-base leading-[1.75] text-foreground sm:text-[17px]";
-
-/**
- * One numbered section.
- *
- * The number is part of the heading text rather than an `<ol>` counter so
- * that „точка 7" in a message to us means the same thing as the heading on
- * the page, and so a link to `#7` lands on it.
- */
-function Section({
-  n,
-  title,
-  children,
-}: {
-  n: number;
-  title: string;
-  children: ReactNode;
-}) {
-  return (
-    <section className="scroll-mt-24" id={String(n)}>
-      <h2 className="mb-3 mt-10 text-xl font-bold tracking-tight text-foreground sm:text-2xl">
-        {n}. {title}
-      </h2>
-      <div className={`space-y-4 ${BODY}`}>{children}</div>
-    </section>
-  );
-}
-
-function Sub({ title }: { title: string }) {
-  return (
-    <h3 className="mb-2 mt-6 text-lg font-semibold text-foreground sm:text-xl">
-      {title}
-    </h3>
-  );
-}
-
-function P({ children }: { children: ReactNode }) {
-  return <p>{children}</p>;
-}
-
-function List({ children }: { children: ReactNode }) {
-  return (
-    <ul className="list-disc space-y-2 pl-5 marker:text-muted-foreground">
-      {children}
-    </ul>
-  );
-}
-
-/** The contact address, as a link rather than as text to copy by hand. */
-function Mail() {
-  return (
-    <a
-      href="mailto:kontakt@topcena.mk"
-      className="font-medium text-primary underline-offset-2 hover:underline"
-    >
-      kontakt@topcena.mk
-    </a>
-  );
-}
-
-function Site() {
-  return (
-    <a
-      href="https://topcena.mk"
-      className="font-medium text-primary underline-offset-2 hover:underline"
-    >
-      https://topcena.mk
-    </a>
   );
 }

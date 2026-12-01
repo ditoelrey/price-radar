@@ -38,13 +38,25 @@ export const STATIC_ROUTES: ReadonlyArray<SeoRoute> = [
     changeFrequency: "yearly",
     priority: 0.3,
   },
+  {
+    path: "/uslovi-za-koristenje",
+    label: "Услови на користење",
+    changeFrequency: "yearly",
+    priority: 0.3,
+  },
+  {
+    path: "/kontakt",
+    label: "Контакт",
+    // The one page here a person might actually be looking for, and the
+    // one a shop looking to be listed arrives at.
+    changeFrequency: "yearly",
+    priority: 0.5,
+  },
   // Each of these is one line here once its page exists, and that line
-  // puts it in the sitemap, in llms.txt and in the footer at once.
+  // puts it in the sitemap, in llms.txt, in the footer and on the
+  // single-row header at once.
   // { path: "/za-nas", label: "За нас", changeFrequency: "monthly", priority: 0.5 },
   // { path: "/kako-raboti", label: "Како работи", changeFrequency: "monthly", priority: 0.5 },
-  // { path: "/kontakt", label: "Контакт", changeFrequency: "yearly", priority: 0.3 },
-  // { path: "/uslovi-za-koristenje", label: "Услови за користење",
-  //   changeFrequency: "yearly", priority: 0.3 },
 ];
 
 /**
