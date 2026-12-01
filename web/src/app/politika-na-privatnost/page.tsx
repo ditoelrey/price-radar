@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
 
-import { PageBanner } from "@/components/page-banner";
+import { GRID, PageBanner } from "@/components/page-banner";
 import { SiteFooter } from "@/components/site-footer";
 import { SiteHeader } from "@/components/site-header";
 import { StructuredData } from "@/components/structured-data";
@@ -59,17 +59,16 @@ export default function PrivacyPolicyPage() {
       <main className="flex-1">
         <PageBanner title={TITLE} />
 
-        {/* `max-w-5xl` outside and `max-w-4xl` inside, left-aligned rather
-            than centred: the outer container is the one the banner's
-            heading uses, so the prose starts exactly under the title
-            instead of 64px to the right of it. */}
-        <div className="mx-auto w-full max-w-5xl px-4 py-10 sm:px-6 sm:py-14">
-          <article className="max-w-4xl">
+        {/* `GRID`: the same container as the breadcrumb, the banner title
+            and the header's logo, so the whole page hangs off one line
+            down the left and one down the right. */}
+        <div className={`${GRID} py-10 sm:py-14`}>
+          <article>
             <p className="text-sm text-muted-foreground">
               Последно ажурирање: ноември 2026 година
             </p>
 
-            <div className="mt-6 space-y-4 text-[15px] leading-7 text-foreground/90">
+            <div className={`mt-6 space-y-4 ${BODY}`}>
               <P>
                 Вашата приватност ни е важна. Со оваа Политика на приватност
                 објаснуваме кои лични податоци ги обработува TopCena.mk, за кои
@@ -153,7 +152,7 @@ export default function PrivacyPolicyPage() {
                 <li>вашето име или корисничко име;</li>
                 <li>адресата на е-пошта или профилот од кој ни пишувате;</li>
                 <li>
-                  содрната на пораката и податоците што доброволно ќе ги
+                  содржината на пораката и податоците што доброволно ќе ги
                   споделите.
                 </li>
               </List>
@@ -435,6 +434,22 @@ export default function PrivacyPolicyPage() {
 }
 
 /**
+ * The reading voice of the page.
+ *
+ * `text-foreground`, not a tint of it. The tokens here resolve to
+ * hsl(222 24% 12%), which is slate-900 to within a percentage point, so
+ * this is the crisp dark a legal page wants while staying on the same
+ * palette as the rest of the site -- a hard-coded `text-slate-800` would
+ * read identically today and then stay black when the dark theme in
+ * `globals.css` is switched on.
+ *
+ * 17px from `sm` up, with 1.75 line height. The measure is wide here --
+ * see the note on the container -- and the one thing that keeps a long
+ * line findable when the eye returns to the left margin is the leading.
+ */
+const BODY = "text-base leading-[1.75] text-foreground sm:text-[17px]";
+
+/**
  * One numbered section.
  *
  * The number is part of the heading text rather than an `<ol>` counter so
@@ -451,20 +466,20 @@ function Section({
   children: ReactNode;
 }) {
   return (
-    <section className="mt-10 scroll-mt-24" id={String(n)}>
-      <h2 className="text-lg font-semibold tracking-tight text-foreground sm:text-xl">
+    <section className="scroll-mt-24" id={String(n)}>
+      <h2 className="mb-3 mt-10 text-xl font-bold tracking-tight text-foreground sm:text-2xl">
         {n}. {title}
       </h2>
-      <div className="mt-3 space-y-4 text-[15px] leading-7 text-foreground/90">
-        {children}
-      </div>
+      <div className={`space-y-4 ${BODY}`}>{children}</div>
     </section>
   );
 }
 
 function Sub({ title }: { title: string }) {
   return (
-    <h3 className="pt-2 text-[15px] font-semibold text-foreground">{title}</h3>
+    <h3 className="mb-2 mt-6 text-lg font-semibold text-foreground sm:text-xl">
+      {title}
+    </h3>
   );
 }
 
@@ -474,7 +489,7 @@ function P({ children }: { children: ReactNode }) {
 
 function List({ children }: { children: ReactNode }) {
   return (
-    <ul className="list-disc space-y-1.5 pl-5 marker:text-muted-foreground">
+    <ul className="list-disc space-y-2 pl-5 marker:text-muted-foreground">
       {children}
     </ul>
   );

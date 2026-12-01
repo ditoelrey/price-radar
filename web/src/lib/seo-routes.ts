@@ -48,6 +48,22 @@ export const STATIC_ROUTES: ReadonlyArray<SeoRoute> = [
 ];
 
 /**
+ * Whether a path is one of the site's standing pages.
+ *
+ * Read by the header, which wears a different shape on them. A listing
+ * needs its search box in the header because search is how someone
+ * arrives at a listing; the privacy policy is not a place anyone searches
+ * their way into, and a search bar above it is a control pointing
+ * somewhere else on a page that is asking to be read.
+ *
+ * Driven off `STATIC_ROUTES` rather than a second list, so registering
+ * the next page is still the one line it is today.
+ */
+export function isStandingPage(pathname: string): boolean {
+  return STATIC_ROUTES.some((route) => route.path === pathname);
+}
+
+/**
  * The browsable catalogue: each vertical, each of its leaves, and each
  * gender within them.
  *

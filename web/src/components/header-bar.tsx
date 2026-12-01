@@ -9,22 +9,26 @@ import { BRAND_DOMAIN, Logo } from "@/components/logo";
 import { MainNav } from "@/components/nav/main-nav";
 import { MobileNav } from "@/components/nav/mobile-nav";
 import { listingHref } from "@/lib/navigation";
+import { isStandingPage } from "@/lib/seo-routes";
 
 /** The deals page the header's own button opens. */
 const ALL_DEALS = listingHref({ kind: "all", sort: "savings" });
 
 /**
- * The header, which is one row on the home page and two everywhere else.
+ * The header, which is one row where the page is read and two where it is
+ * shopped.
  *
- * Everywhere else the two rows are doing two jobs: search for someone who
- * knows what they want, the verticals for someone who does not, and on one
- * line the narrower of them fights for width on every screen.
+ * On a listing or a product the two rows are doing two jobs: search for
+ * someone who knows what they want, the verticals for someone who does
+ * not, and on one line the narrower of them fights for width on every
+ * screen.
  *
  * The home page has no header search -- the hero is the search -- so the
  * second row would be a strip carrying four words and a great deal of
  * nothing, pushing the page's own first sentence further down. The
  * verticals move up beside the logo and the row that is left goes to the
- * deals, which is the other thing this site is for.
+ * deals, which is the other thing this site is for. The standing pages
+ * take the same row for the reason given at `compact` below.
  *
  * A client component for one reason: `usePathname`. Everything it renders
  * was already on the client.
@@ -36,7 +40,18 @@ export function HeaderBar({
   query?: string;
   activeKind?: string;
 }) {
-  const onHome = usePathname() === "/";
+  const pathname = usePathname();
+  // One row on the home page and on the standing pages; two rows, with
+  // the search, on everything that lists or shows a product.
+  //
+  // The home page has no header search because its hero is the search.
+  // The standing pages have none for a different reason: the privacy
+  // policy and the pages beside it are read, not searched from, and a
+  // search bar above a legal document is a control pointing off the page
+  // at the top of something asking to be read. What they do want is the
+  // four verticals and the deals button, which is exactly the compact
+  // row -- a way back into the catalogue from a page outside it.
+  const compact = pathname === "/" || isStandingPage(pathname);
 
   return (
     <>
@@ -51,7 +66,7 @@ export function HeaderBar({
           <Logo />
         </Link>
 
-        {onHome ? (
+        {compact ? (
           <>
             <MainNav activeKind={activeKind} variant="inline" />
             <DealsButton />
@@ -68,7 +83,7 @@ export function HeaderBar({
         )}
       </div>
 
-      {!onHome && <MainNav activeKind={activeKind} />}
+      {!compact && <MainNav activeKind={activeKind} />}
     </>
   );
 }

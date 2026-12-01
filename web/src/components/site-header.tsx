@@ -7,9 +7,9 @@ import { HeaderBar } from "@/components/header-bar";
  * want arrives, and browsing is how someone who does not does -- putting
  * them on one line makes the narrower one fight for width on every screen.
  *
- * The home page is the exception and {@link HeaderBar} owns it: there the
- * search is the hero, so the header has room to put the verticals on its
- * own row and give the rest to the deals.
+ * {@link HeaderBar} owns the exceptions and decides them from the path:
+ * the home page, where the search is the hero, and the standing pages,
+ * which are read rather than searched from. Both get one row.
  *
  * What is deliberately absent from the nav row: brands and discounts. Both
  * are filters on a listing, not verticals, and a nav bar that mixes the two
