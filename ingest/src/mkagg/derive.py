@@ -30,10 +30,11 @@ title guess, even when a later walk missed the facet that produced it.
 from __future__ import annotations
 
 from collections import Counter
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 from .discover import FACET_CATEGORY
-from .taxonomy import (FOOTWEAR_SLUGS, PARENT_SLUGS, classify,
+from .taxonomy import (FOOTWEAR_SLUGS, FRAGRANCE_SLUGS, PARENT_SLUGS, classify,
                        classify_facet_gender, classify_gender,
                        resolve_departments)
 
@@ -217,6 +218,45 @@ def derive_gender(offers: list[OfferEvidence]) -> tuple[str | None, str | None]:
     return None, None
 
 
+def fragrance_gender(titles: Sequence[str | None],
+                     shelves: Sequence[str | None]
+                     ) -> tuple[str | None, str | None]:
+    """A bottle's audience, read the way a perfumery writes it.
+
+    :func:`derive_gender` reads the words the sport shops use -- машки,
+    женски, детски -- and nothing else. A perfumery states the audience in
+    French or English, inside the product's own name: "La Fenice Pour
+    Femme", "Jil Sander Sun for Woman". :func:`mkagg.fragrance.read_gender`
+    reads those, and ``create_product`` has consulted it since the day it
+    was written.
+
+    :func:`rederive` did not, and that is the defect this closes. Creation
+    and re-derivation are meant to read the same evidence through the same
+    functions; while only one of them knew this vocabulary, creation set
+    the gender from the title and the next nightly derive -- finding
+    nothing and holding no guard for a title-sourced value -- wrote NULL
+    back over it. Measured: 13 products, among them The Merchant of
+    Venice's La Fenice Pour Femme and Pour Homme, which is the very pair
+    ``create_product``'s own comment names as the case it exists for.
+
+    Additive, like every other fallback here: it answers only where the
+    shared reader found nothing, so it cannot touch the 349 fragrances a
+    facet correctly calls unisex. The title is tried before the shelf for
+    the reason :func:`mkagg.fragrance.read_gender` documents -- an explicit
+    "Pour Homme" is right every time it appears, and a shelf is right
+    99.7 percent of the time.
+    """
+    from .fragrance import read_gender
+
+    for source, readings in (
+            ("title", [read_gender(None, t) for t in titles]),
+            ("facet", [read_gender(s, None) for s in shelves])):
+        winner = _majority([g for g in readings if g])
+        if winner:
+            return winner, source
+    return None, None
+
+
 # -----------------------------------------------------------------------------
 # Running it over the catalogue
 # -----------------------------------------------------------------------------
@@ -299,6 +339,15 @@ def rederive(conn, *, dry_run: bool = False,
 
         category, category_source = derive_category(offers)
         gender, gender_source = derive_gender(offers)
+
+        # A perfumery writes the audience into the name rather than onto a
+        # shelf, in words no other vertical uses. See `fragrance_gender`:
+        # until this call existed, every nightly pass took back what
+        # `create_product` had correctly read from those same titles.
+        if gender is None and (category or cur_cat) in FRAGRANCE_SLUGS:
+            gender, gender_source = fragrance_gender(
+                [o.raw_title for o in offers],
+                [o.merchant_category_path for o in offers])
 
         # Never downgrade -- but the test is whether this pass could *see*
         # any facet evidence, not which source happened to decide. A walk

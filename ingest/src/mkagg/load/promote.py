@@ -454,7 +454,8 @@ def create_product(conn, offer: RawOffer, brand_id: int,
     codes -- e-elixir says "278", Schatze says 4976. Slugging by code would
     guarantee they never meet.
     """
-    from ..derive import OfferEvidence, derive_category, derive_gender
+    from ..derive import (OfferEvidence, derive_category, derive_gender,
+                          fragrance_gender)
     from ..normalize import clean_model_name
 
     with conn.cursor() as cur:
@@ -509,15 +510,14 @@ def create_product(conn, offer: RawOffer, brand_id: int,
         # into the match veto, and the veto is the only thing holding
         # "La Fenice Pour Femme" apart from "Pour Homme" once
         # `identity_key` has reduced both to "la fenice".
+        #
+        # Through `derive.fragrance_gender` rather than inline, because
+        # `rederive` now reads the same vocabulary and the two must give
+        # the same answer: when only this one did, the nightly pass wrote
+        # NULL back over every gender this block had found.
         if identity is not None and gender is None:
-            from ..fragrance import read_gender
-            from_title = read_gender(None, offer.raw_title)
-            if from_title:
-                gender, gender_source = from_title, "title"
-            else:
-                from_shelf = read_gender(offer.category_path, None)
-                if from_shelf:
-                    gender, gender_source = from_shelf, "facet"
+            gender, gender_source = fragrance_gender(
+                [offer.raw_title], [offer.category_path])
 
         category_id = None
         if category_slug:

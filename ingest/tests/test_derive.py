@@ -809,3 +809,142 @@ class TestFacetGenderVocabulary:
         assert classify_facet_gender("Fragrances / Men") == "men"
         assert classify_facet_gender("Патики-ниски") is None
         assert classify_facet_gender(None) is None
+
+
+class TestFragranceGender:
+    """The vocabulary only a perfumery uses.
+
+    `derive_gender` reads машки / женски / детски. A perfumery writes the
+    audience in French or English inside the product's own name, and until
+    `fragrance_gender` existed only `create_product` knew how to read it --
+    so creation set the gender and the next nightly `rederive` wrote NULL
+    back over it, on 13 products.
+    """
+
+    def test_the_title_says_it_in_french(self):
+        from mkagg.derive import fragrance_gender
+
+        assert fragrance_gender(["La Fenice Pour Femme - EDP"], [None]) == \
+            ("women", "title")
+        assert fragrance_gender(["La Fenice Pour Homme - EDP"], [None]) == \
+            ("men", "title")
+
+    def test_the_title_says_it_in_english_singular(self):
+        """"for Woman", not "for Women" -- schatze writes both."""
+        from mkagg.derive import fragrance_gender
+
+        assert fragrance_gender(
+            ["Jil Sander Sun for Woman - eau de toilette"], [None]) == \
+            ("women", "title")
+
+    def test_the_shelf_answers_only_when_no_title_does(self):
+        from mkagg.derive import fragrance_gender
+
+        assert fragrance_gender(["Ambre Precieux"], ["Парфеми / Женски"]) == \
+            ("women", "facet")
+
+    def test_a_title_outranks_a_contradicting_shelf(self):
+        """`read_gender`'s own precedence: an explicit marker is right every
+        time it appears, a shelf 99.7 percent of the time. Versace's
+        `Pour Homme` sits on schatze's women's shelf."""
+        from mkagg.derive import fragrance_gender
+
+        assert fragrance_gender(
+            ["Versace Pour Homme - edt"], ["Fragrances / Women"]) == \
+            ("men", "title")
+
+    def test_two_shops_disagreeing_is_no_answer(self):
+        from mkagg.derive import fragrance_gender
+
+        assert fragrance_gender(
+            ["X Pour Femme", "X Pour Homme"], [None, None]) == (None, None)
+
+    def test_silence(self):
+        from mkagg.derive import fragrance_gender
+
+        assert fragrance_gender(["Tiziana Terenzi Kirke"], [None]) == \
+            (None, None)
+        assert fragrance_gender([], []) == (None, None)
+
+    def test_it_says_nothing_about_a_tracksuit(self):
+        """Scoped at the call site, but the reader is narrow too: no
+        general apparel word reaches it."""
+        from mkagg.derive import fragrance_gender
+
+        assert fragrance_gender(["Nike Sportswear Club Fleece"], [None]) == \
+            (None, None)
+
+
+class TestRederiveReadsFragranceTitles:
+    def test_a_pour_femme_title_survives_a_rederive(self, clean_db):
+        """The regression.
+
+        `create_product` read this title correctly and stamped the gender;
+        `rederive` found nothing, held no guard for a title-sourced value,
+        and wrote NULL back. Both La Fenice flankers were NULL in the live
+        catalogue despite being the pair `create_product`'s comment names.
+        """
+        from mkagg.derive import rederive
+        pid = _product(clean_db, slug="la-fenice-pour-femme-edp",
+                       category="perfume", source="facet",
+                       gender="women", gender_source="title")
+        _offer(clean_db, pid, path="Niche Парфеми",
+               title="La Fenice Pour Femme - EDP")
+        clean_db.commit()
+
+        rederive(clean_db)
+
+        with clean_db.cursor() as cur:
+            cur.execute("""SELECT gender::text, gender_source FROM product
+                            WHERE id = %s""", (pid,))
+            assert cur.fetchone() == ("women", "title")
+
+    def test_it_fills_a_fragrance_the_facets_never_reached(self, clean_db):
+        from mkagg.derive import rederive
+        pid = _product(clean_db, slug="sun-for-woman", category="perfume",
+                       source="facet")
+        _offer(clean_db, pid, path="Парфеми",
+               title="Jil Sander Sun for Woman - eau de toilette")
+        clean_db.commit()
+
+        report = rederive(clean_db)
+
+        assert report.gender_set == 1
+        with clean_db.cursor() as cur:
+            cur.execute("""SELECT gender::text, gender_source FROM product
+                            WHERE id = %s""", (pid,))
+            assert cur.fetchone() == ("women", "title")
+
+    def test_it_never_overrides_a_facet_that_says_unisex(self, clean_db):
+        """349 fragrances are correctly unisex by facet. A "for Woman" in
+        one shop's title must not flatten them."""
+        from mkagg.derive import rederive
+        pid = _product(clean_db, slug="unisex-bottle", category="perfume",
+                       source="facet", gender="unisex",
+                       gender_source="facet")
+        _offer(clean_db, pid, gender="unisex",
+               title="Montale Intense Cafe for Woman")
+        clean_db.commit()
+
+        rederive(clean_db)
+
+        with clean_db.cursor() as cur:
+            cur.execute("""SELECT gender::text, gender_source FROM product
+                            WHERE id = %s""", (pid,))
+            assert cur.fetchone() == ("unisex", "facet")
+
+    def test_a_tracksuit_is_untouched_by_the_fragrance_reader(self, clean_db):
+        """The gate is the category: a footwear or apparel product never
+        reaches `fragrance_gender`, whatever its title says."""
+        from mkagg.derive import rederive
+        pid = _product(clean_db, slug="homme-plisse-tee", category="tshirts",
+                       source="facet")
+        _offer(clean_db, pid, title="Issey Miyake Homme Plisse Tee")
+        clean_db.commit()
+
+        rederive(clean_db)
+
+        with clean_db.cursor() as cur:
+            cur.execute("""SELECT gender::text, gender_source FROM product
+                            WHERE id = %s""", (pid,))
+            assert cur.fetchone() == (None, None)
