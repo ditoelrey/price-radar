@@ -52,9 +52,14 @@ export function FilterRail({ groups }: { groups: FilterGroupModel[] }) {
         ))}
       </div>
 
+      {/* „со достава" until now, and it was not true: delivery left the
+          offer row when the figures behind it turned out to be the least
+          reliable thing we hold, and the ranking never used it. The
+          second half is the claim worth making and it only carries if the
+          first half is accurate. */}
       <p className="mt-3 px-1 text-[11px] leading-relaxed text-muted-foreground">
-        Понудите се подредени според вкупна цена со достава — никогаш според
-        тоа колку продавницата ни плаќа.
+        Понудите се подредени според цената — никогаш според тоа колку
+        продавницата ни плаќа.
       </p>
     </aside>
   );

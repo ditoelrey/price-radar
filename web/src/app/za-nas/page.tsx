@@ -83,11 +83,17 @@ const HOW: ReadonlyArray<{
   {
     icon: <ArrowUpDown className="size-5" aria-hidden />,
     title: "Транспарентно рангирање на понудите",
+    // „вкупната цена, вклучувајќи ја и доставата" in the copy as supplied.
+    // The site does not rank on delivery and deliberately does not hold it:
+    // the shops publish it inconsistently, so quoting a total built on it
+    // was dropped from the offer row along with the estimate beside it.
+    // A claim about the ranking is the last place to leave a behaviour
+    // that is not there -- the rest of this item is the strongest thing on
+    // the page, and it only works if the first sentence is true.
     body:
-      "Понудите ги подредуваме според вкупната цена, вклучувајќи ја и " +
-      "доставата. Најповолната понуда е секогаш на прво место. Ниту една " +
-      "продавница не може да плати за да добие подобра позиција или да ги " +
-      "потисне поевтините понуди.",
+      "Понудите ги подредуваме според цената. Најповолната понуда е секогаш " +
+      "на прво место. Ниту една продавница не може да плати за да добие " +
+      "подобра позиција или да ги потисне поевтините понуди.",
   },
   {
     icon: <RefreshCw className="size-5" aria-hidden />,
