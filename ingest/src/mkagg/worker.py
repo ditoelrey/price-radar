@@ -67,6 +67,10 @@ class WorkerReport:
     jobs_processed: int = 0
     fetched: int = 0
     not_modified: int = 0
+    #: Offers kept alive by a 304 rather than by a parse. Reported
+    #: separately from `not_modified` because the two can differ: a 304
+    #: for a URL no offer points at any more updates nothing.
+    offers_revalidated: int = 0
     skipped: dict[str, int] = field(default_factory=lambda: defaultdict(int))
     http_errors: int = 0
     parse_failures: int = 0
@@ -83,6 +87,8 @@ class WorkerReport:
     def summary(self) -> str:
         bits = [f"jobs={self.jobs_processed}", f"fetched={self.fetched}",
                 f"304={self.not_modified}", f"errors={self.http_errors}"]
+        if self.offers_revalidated:
+            bits.append(f"revalidated={self.offers_revalidated}")
         if self.skipped:
             bits.append("skipped=" + ",".join(
                 f"{k}:{v}" for k, v in sorted(self.skipped.items())))
@@ -471,6 +477,29 @@ def merchants_by_slug(conn) -> dict[str, dict]:
                 for r in cur.fetchall()}
 
 
+def mark_revalidated(conn, merchant_id: int, url: str) -> int:
+    """Record that a 304 proved an offer is still there.
+
+    Bumps `last_seen_at` and nothing else. Deliberately not the price, the
+    stock or the variants: a 304 says the page is byte-identical, so the
+    figures already stored are the current ones and rewriting them with
+    themselves would only move `last_changed_at` and make a stable price
+    look like it moved tonight.
+
+    Returns the number of offers touched -- 0 when the URL belongs to no
+    active offer, which is the normal case for a listing page.
+    """
+    with conn.cursor() as cur:
+        cur.execute(
+            """UPDATE merchant_offer
+                  SET last_seen_at = now()
+                WHERE merchant_id = %s
+                  AND product_url = %s
+                  AND status = 'active'""",
+            (merchant_id, url))
+        return cur.rowcount or 0
+
+
 def run_once(conn, fetcher, queue, *, max_jobs: int = 500,
              full_sweep: bool = False, ingest_fn=ingest,
              breaker_wait: BreakerWait | None = None) -> WorkerReport:
@@ -525,6 +554,15 @@ def run_once(conn, fetcher, queue, *, max_jobs: int = 500,
                 record_observation(conn, job.offer_variant_id,
                                    price_minor=None, in_stock=None,
                                    unchanged=True)
+            # And the offer behind the URL has been seen. Without this it
+            # has not: a 304 carries no body, so nothing parses and no
+            # staged offer is written, and `promote_merchant` builds its
+            # "seen" list from staged offers. A full sweep would then read
+            # "the shop did not show me this" from what the shop actually
+            # said, which was "it has not changed", and retire a live
+            # offer. See the delisting query in `load/promote.py`.
+            report.offers_revalidated += mark_revalidated(
+                conn, merchant["id"], job.url)
             continue
 
         if not result.ok:

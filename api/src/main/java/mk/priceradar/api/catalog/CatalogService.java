@@ -7,6 +7,13 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.function.Supplier;
+
+import jakarta.annotation.PreDestroy;
 
 import mk.priceradar.api.common.PriceRadarProperties;
 import org.springframework.stereotype.Service;
@@ -215,16 +222,88 @@ public class CatalogService {
                 country, query, kinds, includeUnclassified, brand, shop,
                 category, gender, normalizeConcentration(concentration),
                 bounds[0], bounds[1], sizeEu, alpha, volumeMl);
+
+        // Seven independent reads, run together rather than one after
+        // another.
+        //
+        // They were sequential, and the filter rail is on every listing
+        // page: measured against the live catalogue,
+        // `kind=footwear&shop=buzz` took 5.67s, and sampling
+        // `pg_stat_activity` through one request showed why -- gender
+        // 747ms, category 547ms, brand 386ms and the size axes still
+        // running at 2083ms, each waiting for the last. None of them
+        // reads another's output.
+        //
+        // This cannot change an answer. Every query, its parameters and
+        // its SQL are untouched; only the order they are issued in moves.
+        // There is no transaction here to break either -- the service is
+        // not `@Transactional`, so each call already took its own
+        // connection from the pool and already saw its own snapshot.
+        var gen = async(() -> departments(repository.facet(
+                CatalogRepository.Facet.GENDER, scope, limit)));
+        var cat = async(() -> repository.facet(
+                CatalogRepository.Facet.CATEGORY, scope, limit));
+        var conc = async(() -> repository.facet(
+                CatalogRepository.Facet.CONCENTRATION, scope, limit));
+        var sizes = async(() -> repository.sizeFacet(scope));
+        var brands = async(() -> repository.facet(
+                CatalogRepository.Facet.BRAND, scope, limit));
+        var shops = async(() -> repository.facet(
+                CatalogRepository.Facet.SHOP, scope, limit));
+        var prices = async(() -> repository.priceFacet(scope, PRICE_BANDS));
+
         return new Dtos.Facets(
-                departments(repository.facet(
-                        CatalogRepository.Facet.GENDER, scope, limit)),
-                repository.facet(CatalogRepository.Facet.CATEGORY, scope, limit),
-                repository.facet(
-                        CatalogRepository.Facet.CONCENTRATION, scope, limit),
-                repository.sizeFacet(scope),
-                repository.facet(CatalogRepository.Facet.BRAND, scope, limit),
-                repository.facet(CatalogRepository.Facet.SHOP, scope, limit),
-                repository.priceFacet(scope, PRICE_BANDS));
+                join(gen), join(cat), join(conc), join(sizes),
+                join(brands), join(shops), join(prices));
+    }
+
+    /**
+     * The pool the facet queries run on.
+     *
+     * Four threads, not seven, and the number is about the *other* pool:
+     * Hikari is configured for 16 connections, and a request that took
+     * seven of them would let three concurrent shoppers exhaust it and
+     * queue everyone else behind the filter rail. Four caps one request
+     * at a quarter of the pool while still collapsing the long tail --
+     * the size-axis query dominates at ~2s and everything else finishes
+     * around it, so a fifth thread would buy almost nothing.
+     *
+     * Daemon threads, so a shutdown is never held open by one.
+     */
+    private final ExecutorService facetPool = Executors.newFixedThreadPool(
+            4, runnable -> {
+                Thread t = new Thread(runnable, "facets");
+                t.setDaemon(true);
+                return t;
+            });
+
+    @PreDestroy
+    void stopFacetPool() {
+        facetPool.shutdown();
+    }
+
+    private <T> CompletableFuture<T> async(Supplier<T> work) {
+        return CompletableFuture.supplyAsync(work, facetPool);
+    }
+
+    /**
+     * Unwrap a facet query, surfacing its failure as its own.
+     *
+     * `join` wraps anything thrown in a `CompletionException`, which
+     * would turn a readable `DataAccessException` into a generic 500 with
+     * the real cause one level down. The handler that already knows what
+     * a database failure looks like should still see one.
+     */
+    private static <T> T join(CompletableFuture<T> future) {
+        try {
+            return future.join();
+        } catch (CompletionException wrapped) {
+            Throwable cause = wrapped.getCause();
+            if (cause instanceof RuntimeException runtime) {
+                throw runtime;
+            }
+            throw wrapped;
+        }
     }
 
     /**

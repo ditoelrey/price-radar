@@ -354,7 +354,7 @@ export type Vertical = {
   /**
    * The escape-hatch wording, which cannot be composed from `label`:
    * обувки is a plural ("Сите обувки") and облека a feminine collective
-   * singular ("Сета облека"). Two words, two agreements, so each vertical
+   * singular ("Цела облека"). Two words, two agreements, so each vertical
    * carries its own.
    */
   allLabel?: string;
@@ -438,7 +438,7 @@ export const VERTICALS: ReadonlyArray<Vertical> = [
     label: "Облека",
     status: "live",
     icon: ShirtIcon,
-    allLabel: "Сета облека",
+    allLabel: "Цела облека",
     categories: APPAREL_CATEGORIES,
     genderColumns: true,
   },
@@ -450,7 +450,7 @@ export const VERTICALS: ReadonlyArray<Vertical> = [
     label: "Опрема",
     status: "live",
     icon: BackpackIcon,
-    allLabel: "Сета опрема",
+    allLabel: "Цела опрема",
     categories: ACCESSORY_CATEGORIES,
     adultsAndKids: true,
   },

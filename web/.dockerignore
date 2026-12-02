@@ -1,0 +1,11 @@
+# Everything the build does not need, chiefly so a 10 GB working tree is
+# not shipped to the daemon as build context before the first line runs.
+node_modules
+.next
+.turbo
+.git
+.env*.local
+npm-debug.log*
+*.tsbuildinfo
+Dockerfile
+.dockerignore

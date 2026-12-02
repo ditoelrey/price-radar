@@ -1,0 +1,24 @@
+[Unit]
+Description=TopCena.mk database backup
+# The dump talks to the postgres container, so Docker has to be up. Not a
+# hard Requires: if Docker is down the script says so and exits non-zero,
+# which is a failed unit and a visible one.
+After=docker.service
+Wants=docker.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=/srv/price-radar
+ExecStart=/srv/price-radar/ops/backup.sh backup
+
+# The dump competes with nothing it should win against: the API serves
+# shoppers and the sweep has a four-hour window. Both outrank this.
+Nice=15
+IOSchedulingClass=idle
+
+# A timeout rather than none: a dump that hangs on a wedged container
+# should fail the unit instead of holding the timer open until tomorrow.
+TimeoutStartSec=30min
+
+[Install]
+WantedBy=multi-user.target

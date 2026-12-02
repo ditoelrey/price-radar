@@ -38,11 +38,22 @@ export const metadata: Metadata = {
     title: `${BRAND_DOMAIN} — ${SITE_TAGLINE}`,
     description: SITE_DESCRIPTION,
     url: SITE_URL,
+    /**
+     * The fallback card image for every page that names no better one.
+     *
+     * `twitter.card` has been `summary_large_image` since this file was
+     * written, which promises an image; without one, the homepage, the
+     * contact page and both legal pages shared to a chat app rendered as
+     * a bare grey rectangle. A child route that sets its own `images`
+     * replaces this rather than adding to it.
+     */
+    images: [{ url: "/images/pages/banner.jpg", width: 1600, height: 1066 }],
   },
   twitter: {
     card: "summary_large_image",
     title: `${BRAND_DOMAIN} — ${SITE_TAGLINE}`,
     description: SITE_DESCRIPTION,
+    images: ["/images/pages/banner.jpg"],
   },
   robots: {
     index: true,

@@ -28,10 +28,28 @@ export const SITE_URL = (
 
 export const SITE_NAME = BRAND_DOMAIN;
 
+/**
+ * Kept under 160 characters on purpose.
+ *
+ * Google renders about 155-160 of a description and truncates the rest
+ * mid-word, so anything past that is not a shorter sentence, it is an
+ * ellipsis. Every page's own description follows the same ceiling.
+ */
 export const SITE_DESCRIPTION =
-  "Спореди ги цените на спортската опрема, обувките и парфемите во " +
-  "македонските продавници. Еден производ, сите достапни понуди, " +
-  "подредени од најниска кон највисоката цена.";
+  "Спореди ги цените на спортска опрема, обувки и парфеми во " +
+  "македонските онлајн продавници. Еден производ, сите понуди, " +
+  "подредени од најниската цена.";
+
+/**
+ * The card image a page uses when it has no photograph of its own.
+ *
+ * Needed per page rather than once in the root layout: a route that
+ * declares its own `openGraph` *replaces* the parent object, it does not
+ * merge into it, so the contact and legal pages inherited the title and
+ * lost the image. `/za-nas` and `/za-prodavnici` override this with their
+ * own photographs.
+ */
+export const OG_FALLBACK_IMAGE = "/images/pages/banner.jpg";
 
 export const SITE_TAGLINE_MK = SITE_TAGLINE;
 

@@ -169,8 +169,7 @@ export default async function Home() {
           <div className="mx-auto w-full max-w-3xl px-4 py-10 text-center sm:px-6 sm:py-14">
             <h1 className="text-2xl font-bold tracking-tight sm:text-4xl">
               Сите цени на едно место.{" "}
-              {/* The claim and the promise, split so the second half can
-                  carry the accent and survive a line break on a phone. */}
+              <br className="hidden sm:inline" />
               <span className="text-price">Најниската прва.</span>
             </h1>
 
@@ -215,7 +214,7 @@ export default async function Home() {
             <section>
               <div className="mb-1 flex flex-wrap items-baseline justify-between gap-2">
                 <h2 className="text-lg font-semibold tracking-tight sm:text-xl">
-                  Најголема разлика меѓу продавниците
+                  Производи со најголема разлика во цена
                 </h2>
               </div>
               <p className="mb-4 text-sm text-muted-foreground">

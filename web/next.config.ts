@@ -7,6 +7,17 @@ const API_BASE = (process.env.API_BASE_URL ?? "http://localhost:8080").replace(
 
 const nextConfig: NextConfig = {
   /**
+   * Ship a self-contained server bundle.
+   *
+   * `next start` needs the whole `node_modules` tree beside it; standalone
+   * traces only what the server actually imports and writes a runnable
+   * `server.js`, which is the difference between a ~1 GB production image
+   * and a small one. The Dockerfile copies `.next/standalone`,
+   * `.next/static` and `public`, and runs `node server.js`.
+   */
+  output: "standalone",
+
+  /**
    * Proxy the outbound redirect to the Spring API.
    *
    * The API renders every buy button as a relative `/out/{variantId}`, which

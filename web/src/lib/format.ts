@@ -101,13 +101,13 @@ export function formatCheckedAt(iso: string | null | undefined): string {
   const then = new Date(iso).getTime();
   if (Number.isNaN(then)) return "сè уште не е проверено";
   const minutes = Math.max(0, Math.round((Date.now() - then) / 60000));
-  if (minutes < 1) return "Токму сега проверена";
-  if (minutes < 60) return `Проверена пред ${minutes} мин.`;
+  if (minutes < 1) return "Токму сега проверено";
+  if (minutes < 60) return `Проверено пред ${minutes} мин.`;
   const hours = Math.round(minutes / 60);
-  if (hours < 24) return `Проверена пред ${hours} ч.`;
+  if (hours < 24) return `Проверено пред ${hours} ч.`;
   const days = Math.round(hours / 24);
   // Два дена, not два денs: both forms spelled out, as everywhere else.
-  return `Проверена пред ${days} ${days === 1 ? "ден" : "дена"}`;
+  return `Проверено пред ${days} ${days === 1 ? "ден" : "дена"}`;
 }
 
 /**

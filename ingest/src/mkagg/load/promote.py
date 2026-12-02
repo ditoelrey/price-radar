@@ -1097,6 +1097,23 @@ def promote_run(conn, run_id: int, merchant_id: int, merchant_slug: str, *,
             # that is deliberate too: 203 products are unclassified, most of
             # them shoes, and delisting on an absence of evidence is how a
             # live offer disappears for a reason nobody can reconstruct.
+            # `last_seen_at` as well as `seen_skus`, and the second clause
+            # is the one that matters.
+            #
+            # `seen_skus` is built from staged offers, and a page that
+            # answers 304 produces no staged offer: there is no body, so
+            # nothing parses, so the SKU is absent from the list and the
+            # offer looks unseen. It is the opposite of unseen -- 304 is
+            # the shop saying "still here, byte for byte" -- and without
+            # this clause a full sweep would retire every unchanged page
+            # it asked about.
+            #
+            # `worker.mark_revalidated` bumps `last_seen_at` on each 304,
+            # so anything this run touched by either route is excluded.
+            # Measured today: 304s never happen, because the validator
+            # store is per-process and sends no conditional requests. That
+            # is exactly why this needs writing down rather than leaving
+            # to the next person who makes the store persistent.
             vertical_kind = _RUN_KIND_VERTICAL.get(kind, "footwear")
             cur.execute(
                 """SELECT mo.id, mo.merchant_sku, mo.product_url,
@@ -1107,9 +1124,11 @@ def promote_run(conn, run_id: int, merchant_id: int, merchant_slug: str, *,
                     WHERE mo.merchant_id = %s
                       AND mo.status = 'active'
                       AND mo.merchant_sku <> ALL(%s)
+                      AND mo.last_seen_at
+                            < (SELECT started_at FROM ingest_run WHERE id = %s)
                       AND c.kind::text = %s
                     ORDER BY mo.id""",
-                (merchant_id, seen_skus, vertical_kind))
+                (merchant_id, seen_skus, run_id, vertical_kind))
             report.delist_candidates = [
                 DelistCandidate(offer_id=row[0], merchant_sku=row[1],
                                 product_url=row[2], product_id=row[3])

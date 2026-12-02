@@ -40,3 +40,5 @@ media/
 # AI & Logs
 .claude/
 *.log
+# Database dumps. Local only -- they carry the whole catalogue.
+backups/

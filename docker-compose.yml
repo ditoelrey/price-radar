@@ -28,6 +28,17 @@ services:
     # 01:34 and postgres had to be started by hand at 01:37, 23 minutes
     # before the sweep.
     restart: unless-stopped
+    # Sized for the tuning in C2 rather than for today: 257 MB resident
+    # now with the stock 128 MB `shared_buffers`, and roughly 1.6 GB once
+    # that becomes 1 GB and `work_mem` rises. 2 GB leaves room for both
+    # and still leaves the host over 3 GB of page cache, which is what
+    # `effective_cache_size` is a promise about.
+    #
+    # Two of the four cores: postgres serves the site while the crawl
+    # writes to it, and those are the two jobs that must not queue behind
+    # each other.
+    mem_limit: ${POSTGRES_MEM_LIMIT:-2g}
+    cpus: ${POSTGRES_CPUS:-2.0}
 
   # Applies db/migrations in version order, then exits.
   #   docker compose run --rm flyway migrate
@@ -90,6 +101,18 @@ services:
     ports:
       - "${API_PORT:-8080}:8080"
     restart: unless-stopped
+    # This limit is the only thing bounding the JVM.
+    #
+    # The image sets `-XX:MaxRAMPercentage=75`, and a container with no
+    # limit sees the whole host: measured on this machine, the JVM had
+    # computed `MaxHeapSize = 5926551552` -- 5.93 GB on an 8 GB box. It
+    # never used it (225 MB resident under load), but nothing stood
+    # between a leak or a bad query and the OOM killer taking the server.
+    #
+    # 1 GB here makes the heap 768 MB by that same percentage, which is
+    # more than three times the observed working set.
+    mem_limit: ${API_MEM_LIMIT:-1g}
+    cpus: ${API_CPUS:-1.5}
 
   # One-shot test runner, so `mvn test` works without a local toolchain.
   api-test:
@@ -105,7 +128,28 @@ services:
     image: redis:7.4-alpine
     container_name: mkagg-redis
     # Token buckets for per-domain rate limiting, plus the probe queue.
-    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    #
+    # `maxmemory` because unbounded is the one setting that can take the
+    # host down: a 4 vCore / 8 GB VPS running postgres, a JVM and a crawl
+    # has no spare gigabyte for Redis to wander into. Measured mid-sweep
+    # with 16 790 keys and ~5 400 jobs queued, the peak was 11 MB, so
+    # 256 MB is roughly twenty times the observed high-water mark.
+    #
+    # `noeviction` deliberately, and it is the important half. Every other
+    # policy would silently drop queued crawl jobs or rate-limit buckets
+    # to make room -- work disappearing with no error anywhere. Refusing
+    # the write instead makes a full Redis an immediate, loud failure of
+    # the crawl rather than a quiet gap in the catalogue.
+    command:
+      - redis-server
+      - --save
+      - ""
+      - --appendonly
+      - "no"
+      - --maxmemory
+      - ${REDIS_MAXMEMORY:-256mb}
+      - --maxmemory-policy
+      - noeviction
     ports:
       - "${REDIS_PORT:-6380}:6379"
     healthcheck:
@@ -116,6 +160,12 @@ services:
     # As for postgres: the nightly queue lives here, and a crawler that
     # restarts without it has nowhere to put its jobs.
     restart: unless-stopped
+    # A little above `maxmemory`, for the allocator's own overhead and
+    # fragmentation. Redis refusing a write at 256 MB is the designed
+    # failure; the kernel killing it at 320 MB is not, and this gap is
+    # what keeps the first from becoming the second.
+    mem_limit: ${REDIS_MEM_LIMIT:-320m}
+    cpus: ${REDIS_CPUS:-0.5}
 
   # The nightly crawl. Behind a profile, so `docker compose up` brings up
   # the site without anything reaching out to a shop: start it deliberately
@@ -157,16 +207,30 @@ services:
       # Set to 1 for the first run, to watch one crawl without waiting for
       # 02:00.
       RUN_ON_START: ${RUN_ON_START:-0}
+      # How much of the raw archive to keep, in whole days. It grows about
+      # 460 MB a night at ~51 KB a page, so 30 days is roughly 14 GB --
+      # eleven percent of the 128 GB disk, and a bound rather than a
+      # slope. Thirty rather than fourteen because the archive's whole
+      # purpose is replaying a parser bug after the fact, and a month is
+      # the realistic distance between a shop redesigning a page and
+      # someone noticing the fill rate moved. The sweep prunes when it
+      # finishes; see the tail of `nightly.sh`.
+      SNAPSHOT_KEEP_DAYS: ${SNAPSHOT_KEEP_DAYS:-30}
       # The storefront caches prices until it is told they changed, so the
       # sweep posts to /api/revalidate when it finishes. Both must be set:
       # with no secret the crawl prints a line and carries on, and the site
       # falls back to CATALOG_MAX_AGE, which is an hour of staleness rather
       # than none.
-      STOREFRONT_URL: ${STOREFRONT_URL:-http://host.docker.internal:3000}
+      #
+      # Defaults to the `web` service now that one exists. Override it
+      # with the host gateway when you are running `next dev` instead and
+      # want the purge to reach that:
+      #   STOREFRONT_URL=http://host.docker.internal:3000
+      STOREFRONT_URL: ${STOREFRONT_URL:-http://web:3000}
       REVALIDATE_SECRET: ${REVALIDATE_SECRET:-}
     extra_hosts:
-      # The storefront is a dev server on the host for now, not a service
-      # here. Drop this line once `web` is containerised.
+      # Kept for the dev-server override above: with `next dev` on the
+      # host, this is the only way in from the container.
       - "host.docker.internal:host-gateway"
     volumes:
       # The raw HTML archive is what lets a parser bug be diagnosed after
@@ -174,6 +238,46 @@ services:
       - ./raw_snapshots:/data/raw
       - ./media:/data/media
     restart: unless-stopped
+    # Peaked at 369 MB and 95 percent of one core across a live sweep.
+    #
+    # The CPU ceiling is the point of this pair, not the memory one: the
+    # crawl runs for four hours and the site has to stay fast throughout,
+    # so it gets one of the four cores and the other three stay free for
+    # postgres and the API. This is the containerised half of `nice`.
+    mem_limit: ${INGEST_MEM_LIMIT:-768m}
+    cpus: ${INGEST_CPUS:-1.0}
+
+  # The storefront, built rather than run from source.
+  #
+  # It talks to the API over the compose network, so `API_BASE_URL` is a
+  # service name: the rewrites in `next.config.ts` proxy /out and /media
+  # through here, which is what keeps outbound clicks same-origin.
+  web:
+    build:
+      context: ./web
+      args:
+        # Baked into the client bundle at build time, so it cannot be set
+        # at startup. Canonical URLs, the sitemap and JSON-LD all read it.
+        NEXT_PUBLIC_SITE_URL: ${NEXT_PUBLIC_SITE_URL:-http://localhost:3000}
+    container_name: price-radar-web
+    depends_on:
+      api:
+        condition: service_healthy
+    environment:
+      API_BASE_URL: ${API_BASE_URL:-http://api:8080}
+      NEXT_PUBLIC_SITE_URL: ${NEXT_PUBLIC_SITE_URL:-http://localhost:3000}
+      # The shared secret the sweep signs its purge with. Unset means the
+      # endpoint refuses every call rather than falling open -- see
+      # `web/src/app/api/revalidate/route.ts`.
+      REVALIDATE_SECRET: ${REVALIDATE_SECRET:-}
+      CATALOG_MAX_AGE: ${CATALOG_MAX_AGE:-3600}
+    ports:
+      - "${WEB_PORT:-3000}:3000"
+    restart: unless-stopped
+    # Node rendering a page of prices, measured at 55 MB resident. The
+    # limit is for the renderer that goes wrong, not the one that works.
+    mem_limit: ${WEB_MEM_LIMIT:-512m}
+    cpus: ${WEB_CPUS:-1.0}
 
 volumes:
   pgdata:

@@ -81,6 +81,15 @@ crawl() {
     # site would cache under the wrong listing.
     log "telling the storefront"
     python -X utf8 /app/scripts/run_pipeline.py revalidate
+    # The archive grew by about 460 MB tonight and nothing else expires
+    # it. Here rather than on its own timer because it is this sweep's
+    # bytes being accounted for, and because expiring by day partition
+    # cannot touch the partition this run just wrote -- see
+    # `rawstore.prune_snapshots`. Never fatal: a full disk is a problem,
+    # a failed prune is not a reason to fail the crawl that succeeded.
+    log "pruning the archive (keep ${SNAPSHOT_KEEP_DAYS:-30}d)"
+    python -X utf8 /app/scripts/run_pipeline.py prune \
+        --days "${SNAPSHOT_KEEP_DAYS:-30}" --apply || log "prune FAILED"
     log "crawl finished in $(( ($(date +%s) - started) / 60 )) min"
 }
 

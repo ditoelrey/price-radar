@@ -1,0 +1,16 @@
+[Unit]
+Description=Daily TopCena.mk database backup
+
+[Timer]
+# 05:15, after the 02:00 sweep has finished -- it runs about four hours.
+# A dump taken mid-sweep is consistent but captures a catalogue halfway
+# through being rewritten, which is a restore nobody wants to reason
+# about at the moment they need it.
+OnCalendar=*-*-* 05:15:00
+# Catch up after a reboot rather than skipping the day silently.
+Persistent=true
+# So a fleet of timers does not all fire on the same second.
+RandomizedDelaySec=5min
+
+[Install]
+WantedBy=timers.target

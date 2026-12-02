@@ -22,7 +22,7 @@ import hashlib
 import json
 import re
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Protocol
 
@@ -125,6 +125,97 @@ class LocalRawStore:
 
     def total_bytes(self) -> int:
         return sum(p.stat().st_size for p in self.root.rglob("*.gz"))
+
+
+#: A day partition, and nothing else. `snapshot_key` writes
+#: `{merchant}/{YYYY-MM-DD}/...`, so a directory whose name is not exactly
+#: a date is not one of ours and is never a candidate for deletion.
+_DAY_DIR = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+
+
+@dataclass(slots=True)
+class PruneReport:
+    days_removed: int = 0
+    files_removed: int = 0
+    bytes_removed: int = 0
+    days_kept: int = 0
+    dry_run: bool = True
+
+    def summary(self) -> str:
+        verb = "would remove" if self.dry_run else "removed"
+        return (f"{verb} {self.days_removed} day(s), {self.files_removed} "
+                f"files, {self.bytes_removed / 1e9:.2f} GB; "
+                f"{self.days_kept} day(s) kept")
+
+
+def prune_snapshots(root: str | Path, *, keep_days: int = 14,
+                    dry_run: bool = True,
+                    today: datetime | None = None) -> PruneReport:
+    """Delete archived days older than ``keep_days``.
+
+    The archive is ~51 KB a page and grew 10.1 GB in 22 days, so it needs a
+    ceiling. What it does not need is a ``find -mtime`` sweep over 415 000
+    files: `snapshot_key` already partitions by day, and the docstring there
+    says the partition exists so "a day's crawl can be listed or expired as
+    a unit".
+
+    Expiring by **directory name** rather than mtime is the safer of the
+    two and not only the faster. An mtime is a property of the file now; the
+    directory name is the day the crawl happened, and it cannot be changed
+    by a backup reading the tree, a filesystem copy, or anything else that
+    touches timestamps without meaning to.
+
+    It also cannot race the crawl that is running while it runs. A sweep
+    writes into today's partition; today is never older than ``keep_days``
+    for any sane value, and the guard below refuses to delete today or any
+    day in the future no matter what is passed.
+
+    Dry by default. Deleting a month of forensic history is not something
+    to do because an argument was forgotten.
+    """
+    base = Path(root)
+    report = PruneReport(dry_run=dry_run)
+    if not base.is_dir():
+        return report
+
+    now = (today or datetime.now(timezone.utc)).astimezone(timezone.utc)
+    cutoff = now.date() - timedelta(days=keep_days)
+
+    for merchant_dir in sorted(p for p in base.iterdir() if p.is_dir()):
+        for day_dir in sorted(p for p in merchant_dir.iterdir() if p.is_dir()):
+            if not _DAY_DIR.match(day_dir.name):
+                continue                      # not a partition of ours
+            try:
+                day = datetime.strptime(day_dir.name, "%Y-%m-%d").date()
+            except ValueError:                # pragma: no cover -- regex holds
+                continue
+            # `day >= cutoff` keeps, so `keep_days=14` retains a partition
+            # that is exactly fourteen days old and expires the fifteenth
+            # -- the same boundary `find -mtime +14` draws, and the one the
+            # retention policy is written in terms of.
+            #
+            # The `day >= today` arm is separate on purpose: it holds even
+            # when `keep_days` is 0 or negative, so a running sweep's own
+            # partition survives any argument.
+            if day >= now.date() or day >= cutoff:
+                report.days_kept += 1
+                continue
+
+            files = [p for p in day_dir.rglob("*") if p.is_file()]
+            report.days_removed += 1
+            report.files_removed += len(files)
+            report.bytes_removed += sum(p.stat().st_size for p in files)
+            if not dry_run:
+                for p in files:
+                    p.unlink(missing_ok=True)
+                # Only the directories this walk created the list from, and
+                # only if empty: never a recursive delete of a path built
+                # from anything but our own partition names.
+                for d in sorted((p for p in day_dir.rglob("*") if p.is_dir()),
+                                reverse=True):
+                    d.rmdir()
+                day_dir.rmdir()
+    return report
 
 
 class NullRawStore:

@@ -14,15 +14,15 @@ import { BODY, Mail } from "@/components/page-prose";
 import { SiteFooter } from "@/components/site-footer";
 import { SiteHeader } from "@/components/site-header";
 import { StructuredData } from "@/components/structured-data";
-import { SITE_NAME, SITE_URL, absolute } from "@/lib/site";
+import { OG_FALLBACK_IMAGE, SITE_NAME, SITE_URL, absolute } from "@/lib/site";
 import { breadcrumbLd } from "@/lib/structured-data";
 
 const TITLE = "Контакт";
 const PATH = "/kontakt";
 const DESCRIPTION =
   `Пишете ни за неточна цена, погрешна големина или неактивен линк на ` +
-  `${SITE_NAME}, предложете нова продавница, или контактирајте нè за ` +
-  "деловна соработка. Одговараме во рок од 24 до 48 часа.";
+  `${SITE_NAME}, или за деловна соработка. Одговараме во рок од 24 до ` +
+  "48 часа.";
 
 export const metadata: Metadata = {
   title: TITLE,
@@ -33,8 +33,13 @@ export const metadata: Metadata = {
     description: DESCRIPTION,
     url: absolute(PATH),
     type: "website",
+    images: [{ url: absolute(OG_FALLBACK_IMAGE) }],
   },
-  twitter: { title: TITLE, description: DESCRIPTION },
+  twitter: {
+    title: TITLE,
+    description: DESCRIPTION,
+    images: [absolute(OG_FALLBACK_IMAGE)],
+  },
 };
 
 /**

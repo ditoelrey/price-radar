@@ -14,15 +14,14 @@ import {
 import { SiteFooter } from "@/components/site-footer";
 import { SiteHeader } from "@/components/site-header";
 import { StructuredData } from "@/components/structured-data";
-import { SITE_NAME, absolute } from "@/lib/site";
+import { OG_FALLBACK_IMAGE, SITE_NAME, SITE_URL, absolute } from "@/lib/site";
 import { breadcrumbLd } from "@/lib/structured-data";
 
 const TITLE = "Политика на приватност";
 const PATH = "/politika-na-privatnost";
 const DESCRIPTION =
-  `Како ${SITE_NAME} ги обработува личните податоци: кои податоци се ` +
-  "собираат, за кои цели, колку долго се чуваат и кои права ги имате " +
-  "според Законот за заштита на личните податоци.";
+  `Како ${SITE_NAME} ги обработува личните податоци: кои се собираат, ` +
+  "за кои цели, колку долго се чуваат и кои права ги имате.";
 
 export const metadata: Metadata = {
   title: TITLE,
@@ -33,8 +32,13 @@ export const metadata: Metadata = {
     description: DESCRIPTION,
     url: absolute(PATH),
     type: "article",
+    images: [{ url: absolute(OG_FALLBACK_IMAGE) }],
   },
-  twitter: { title: TITLE, description: DESCRIPTION },
+  twitter: {
+    title: TITLE,
+    description: DESCRIPTION,
+    images: [absolute(OG_FALLBACK_IMAGE)],
+  },
 };
 
 /**
@@ -61,6 +65,18 @@ export default function PrivacyPolicyPage() {
             { name: "Почетна", path: "/" },
             { name: TITLE, path: PATH },
           ]),
+          // See the same node on the terms page: a BreadcrumbList alone
+          // says where the page sits and nothing about what it is.
+          {
+            "@type": "WebPage",
+            "@id": `${absolute(PATH)}#page`,
+            url: absolute(PATH),
+            name: TITLE,
+            description: DESCRIPTION,
+            inLanguage: "mk",
+            isPartOf: { "@id": `${SITE_URL}/#website` },
+            about: { "@id": `${SITE_URL}/#organization` },
+          },
         ]}
       />
       <SiteHeader />

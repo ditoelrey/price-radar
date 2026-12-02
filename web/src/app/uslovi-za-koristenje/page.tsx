@@ -13,15 +13,14 @@ import {
 import { SiteFooter } from "@/components/site-footer";
 import { SiteHeader } from "@/components/site-header";
 import { StructuredData } from "@/components/structured-data";
-import { SITE_NAME, absolute } from "@/lib/site";
+import { OG_FALLBACK_IMAGE, SITE_NAME, SITE_URL, absolute } from "@/lib/site";
 import { breadcrumbLd } from "@/lib/structured-data";
 
 const TITLE = "Услови за користење";
 const PATH = "/uslovi-za-koristenje";
 const DESCRIPTION =
-  `Условите под кои се користи ${SITE_NAME}: што е платформата и што не е, ` +
-  "како се преземаат цените, како се рангираат понудите и кој одговара за " +
-  "информациите објавени од продавниците.";
+  `Условите под кои се користи ${SITE_NAME}: што е платформата, како се ` +
+  "преземаат цените и кој одговара за информациите од продавниците.";
 
 export const metadata: Metadata = {
   title: TITLE,
@@ -32,8 +31,13 @@ export const metadata: Metadata = {
     description: DESCRIPTION,
     url: absolute(PATH),
     type: "article",
+    images: [{ url: absolute(OG_FALLBACK_IMAGE) }],
   },
-  twitter: { title: TITLE, description: DESCRIPTION },
+  twitter: {
+    title: TITLE,
+    description: DESCRIPTION,
+    images: [absolute(OG_FALLBACK_IMAGE)],
+  },
 };
 
 /**
@@ -52,6 +56,20 @@ export default function TermsPage() {
             { name: "Почетна", path: "/" },
             { name: TITLE, path: PATH },
           ]),
+          // A crawler that has only a BreadcrumbList knows where the page
+          // sits and nothing about what it is. `WebPage` is what carries
+          // the name, the language and the tie back to the organization
+          // these terms belong to.
+          {
+            "@type": "WebPage",
+            "@id": `${absolute(PATH)}#page`,
+            url: absolute(PATH),
+            name: TITLE,
+            description: DESCRIPTION,
+            inLanguage: "mk",
+            isPartOf: { "@id": `${SITE_URL}/#website` },
+            about: { "@id": `${SITE_URL}/#organization` },
+          },
         ]}
       />
       <SiteHeader />

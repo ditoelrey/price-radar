@@ -310,6 +310,28 @@ def cmd_derive(args) -> int:
     return 0
 
 
+def cmd_prune(args) -> int:
+    """Expire archived days older than the retention window.
+
+    The archive is the one thing here that grows without bound: 415 336
+    files and 10.1 GB over 22 days, about 460 MB a night at ~51 KB a page.
+    On the 128 GB production disk that is roughly eight months to fill,
+    which is long enough to forget about and short enough to matter.
+
+    Dry by default -- pass `--apply` to delete. See
+    `mkagg.fetch.rawstore.prune_snapshots` for why this expires whole day
+    partitions by their directory name rather than walking mtimes.
+    """
+    from mkagg.fetch.rawstore import prune_snapshots
+
+    report = prune_snapshots(ARCHIVE, keep_days=args.days,
+                             dry_run=not args.apply)
+    print(f"  prune {ARCHIVE}: keep {args.days}d -- {report.summary()}")
+    if report.dry_run and report.days_removed:
+        print("  (dry run -- pass --apply to delete)")
+    return 0
+
+
 def cmd_revalidate(args) -> int:
     """Tell the storefront its cached prices are out of date.
 
@@ -460,7 +482,8 @@ def main() -> int:
     for name, fn in (("discover", cmd_discover), ("probe", cmd_probe),
                      ("images", cmd_images), ("serve", cmd_serve),
                      ("facets", cmd_facets), ("derive", cmd_derive),
-                     ("review", cmd_review), ("revalidate", cmd_revalidate)):
+                     ("review", cmd_review), ("revalidate", cmd_revalidate),
+                     ("prune", cmd_prune)):
         p = sub.add_parser(name)
         p.set_defaults(fn=fn)
         p.add_argument("-m", "--merchant", action="append",
@@ -503,6 +526,16 @@ def main() -> int:
                            help="also ask about accessory gender. Off by "
                                 "default: a football has no gender, and NULL "
                                 "is the true answer rather than a question")
+
+        if name == "prune":
+            p.add_argument("--days", type=int,
+                           default=int(os.environ.get("SNAPSHOT_KEEP_DAYS",
+                                                      "30")),
+                           help="keep archived days newer than this "
+                                "(default 30, or SNAPSHOT_KEEP_DAYS)")
+            p.add_argument("--apply", action="store_true",
+                           help="actually delete. Without it the command "
+                                "reports what it would remove and exits")
 
     args = ap.parse_args()
     return args.fn(args)
