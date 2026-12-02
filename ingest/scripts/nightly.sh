@@ -93,11 +93,36 @@ crawl() {
     log "crawl finished in $(( ($(date +%s) - started) / 60 )) min"
 }
 
+# Strip a leading zero so POSIX arithmetic reads a decimal number.
+#
+# `date` zero-pads every field, and `$(( ))` follows C integer-constant
+# rules: a leading zero means octal, so `08` and `09` are not numbers at
+# all. The whole expression then errors out and the caller is handed an
+# empty string -- which is how the 2026-12-02 sweep ended. It finished at
+# 06:08:00, `seconds_until` died on the `08`, printed nothing, `sleep ''`
+# failed, and the scheduler fell straight into a second crawl.
+#
+# `10#08` would also work in bash, but /bin/sh here is dash and dash has
+# no base prefix. Parameter expansion works in any POSIX shell.
+decimal() {
+    stripped=${1#0}
+    echo "${stripped:-0}"
+}
+
 seconds_until() {
     # Seconds from now until the next HH:MM, today or tomorrow.
-    target_h=${1%%:*}
-    target_m=${1##*:}
-    now_s=$(( $(date +%H) * 3600 + $(date +%M) * 60 + $(date +%S) ))
+    #
+    # One `date` call rather than three: read separately, the fields can
+    # straddle a boundary and return the hour before midnight with the
+    # minute after it -- a 24-hour wait instead of a 1-minute one.
+    target_h=$(decimal "${1%%:*}")
+    target_m=$(decimal "${1##*:}")
+    now=$(date +%H:%M:%S)
+    rest=${now#*:}
+    now_h=$(decimal "${now%%:*}")
+    now_m=$(decimal "${rest%%:*}")
+    now_sec=$(decimal "${rest##*:}")
+    now_s=$(( now_h * 3600 + now_m * 60 + now_sec ))
     want_s=$(( target_h * 3600 + target_m * 60 ))
     delta=$(( want_s - now_s ))
     [ "$delta" -le 0 ] && delta=$(( delta + 86400 ))
@@ -109,6 +134,16 @@ log "scheduler up: nightly at $CRAWL_AT ($(date '+%Z %z'))"
 
 while true; do
     wait_s=$(seconds_until "$CRAWL_AT")
+    # The octal bug above was survivable; the loop having no floor was
+    # not. A `wait_s` that is empty or junk means `sleep` fails and the
+    # body runs immediately, so the scheduler hammers eight shops back
+    # to back. An hour is wrong, but it is wrong once a day at worst.
+    case $wait_s in
+        '' | *[!0-9]*)
+            log "seconds_until gave '$wait_s'; waiting 1h instead"
+            wait_s=3600
+            ;;
+    esac
     log "next crawl in $(( wait_s / 60 )) min"
     sleep "$wait_s"
     crawl
