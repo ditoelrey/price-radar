@@ -934,14 +934,91 @@ ON CONFLICT (product_id) DO UPDATE SET
 """
 
 
+#: Everything a search looks in, concatenated so that it can be indexed.
+#:
+#: The serving layer's search predicate asks, for each word, whether it
+#: appears in any of six places -- our canonical name, the brand, the
+#: article code, the leaf's Macedonian name, and each active offer's own
+#: `raw_title` and `product_url`. That question cannot use an index: it is
+#: a negation of an OR across two tables, and measured on "nike air max" it
+#: cost 481 ms of the 553-row answer, 420 ms of which was the hop into
+#: `merchant_offer`.
+#:
+#: So the six are written into one column with a GIN trigram index on it,
+#: and the predicate gains a cheap `search_text ILIKE '%word%'` in front of
+#: the real test. A word in any of the six is necessarily in their
+#: concatenation, so the prefilter removes only rows the real test would
+#: have removed as well -- see V37 for why that makes it safe, and why it
+#: makes staleness the one thing that is not.
+#:
+#: `concat_ws` rather than `||` throughout: one NULL anywhere in a `||`
+#: chain makes the whole result NULL, so a product with no MPN would have
+#: come out with no search text at all.
+SEARCH_TEXT_EXPR = """
+    concat_ws(' ',
+        p.canonical_name,
+        (SELECT b.name FROM brand b WHERE b.id = p.brand_id),
+        p.primary_mpn,
+        (SELECT c.name_mk FROM category c WHERE c.id = p.category_id),
+        (SELECT string_agg(concat_ws(' ', mo.raw_title, mo.product_url), ' ')
+           FROM merchant_offer mo
+          WHERE mo.product_id = p.id
+            AND mo.status = 'active'))
+"""
+
+REFRESH_SEARCH_TEXT_SQL = f"""
+UPDATE product p
+   SET search_text = {SEARCH_TEXT_EXPR}
+ WHERE p.id = %(pid)s
+"""
+
+#: The same, for every product at once.
+#:
+#: The per-product refresh above runs whenever a promotion touches a
+#: product, which covers its offers changing. It does not cover the one
+#: input a promotion never touches: the leaf's Macedonian name, which moves
+#: when `rederive` recategorises a product. Hence a sweep, at the end of
+#: the nightly `derive` -- cheap enough at this scale to be unconditional,
+#: and unconditional is what makes it impossible to forget an input.
+#:
+#: `IS DISTINCT FROM` so the write is skipped where nothing changed: a GIN
+#: trigram index is expensive to update, and on a normal night almost every
+#: row is already correct.
+REFRESH_ALL_SEARCH_TEXT_SQL = f"""
+UPDATE product p
+   SET search_text = {SEARCH_TEXT_EXPR}
+ WHERE p.search_text IS DISTINCT FROM {SEARCH_TEXT_EXPR}
+"""
+
+
 def refresh_summary(conn, product_id: int) -> None:
-    """Rebuild the denormalised row the listing page reads.
+    """Rebuild what the serving layer reads about one product.
+
+    Two denormalised things, kept in one function because they have the
+    same trigger and the same failure mode if they drift: the price summary
+    the listing reads instead of aggregating, and the search text the
+    search filters on instead of scanning.
 
     The listing page must never aggregate over ``offer_variant`` at request
-    time -- that is ~1.2M rows at current scale and grows with every merchant.
+    time -- that is ~1.2M rows at current scale and grows with every
+    merchant.
     """
     with conn.cursor() as cur:
         cur.execute(REFRESH_SUMMARY_SQL, {"pid": product_id})
+        cur.execute(REFRESH_SEARCH_TEXT_SQL, {"pid": product_id})
+
+
+def refresh_all_search_text(conn) -> int:
+    """Rewrite every product's search text, and say how many moved.
+
+    Returns the number of rows actually written, which is the number whose
+    text was out of date -- on a quiet night that should be small, and a
+    number close to the whole table means something upstream renamed a lot
+    of things.
+    """
+    with conn.cursor() as cur:
+        cur.execute(REFRESH_ALL_SEARCH_TEXT_SQL)
+        return cur.rowcount or 0
 
 
 #: Mirrors load.run.APPAREL_KIND. Named locally because run.py imports this

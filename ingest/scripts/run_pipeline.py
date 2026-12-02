@@ -41,6 +41,7 @@ from mkagg.fetch import (CircuitBreaker, Fetcher, FetcherConfig,  # noqa: E402
                          Priority, RedisFetchQueue, assign_tiers, enqueue_due)
 from mkagg.fetch.http import DEFAULT_USER_AGENT, HttpxTransport  # noqa: E402
 from mkagg.derive import rederive, walk_facets  # noqa: E402
+from mkagg.load.promote import refresh_all_search_text  # noqa: E402
 from mkagg import review  # noqa: E402
 from mkagg.media import ImageStore, fetch_product_images  # noqa: E402
 from mkagg.worker import run_forever, run_once  # noqa: E402
@@ -300,6 +301,21 @@ def cmd_derive(args) -> int:
     with psycopg.connect(DSN) as conn:
         report = rederive(conn, dry_run=args.dry_run, limit=args.limit)
         print(f"  {report.summary()}")
+        # Here because this is the step that can move a product's leaf, and
+        # the leaf's Macedonian name is part of what the search filters on.
+        # A promotion refreshes the text for the products it touched; a
+        # recategorisation touches no offer, so nothing else would.
+        #
+        # Skipped on a dry run for the obvious reason, and never fatal: a
+        # stale search column makes a search slower and, in the worst case,
+        # misses a product renamed since the last sweep. Failing the whole
+        # derive over that would be the larger harm.
+        if not args.dry_run:
+            try:
+                moved = refresh_all_search_text(conn)
+                print(f"  search text: {moved} product(s) rewritten")
+            except Exception as exc:  # noqa: BLE001 -- see above
+                print(f"  search text REFRESH FAILED: {exc}")
         with conn.cursor() as cur:
             cur.execute("""SELECT c.slug, p.gender::text, count(*)
                              FROM product p

@@ -4,6 +4,8 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
@@ -186,6 +188,23 @@ public class CatalogRepository {
                -- that yields no usable token -- "%" or "---" -- must match
                -- nothing. Keying the gate on the token array conflated
                -- them and answered "%" with the whole catalogue.
+               -- An index can be used on this line and on no other
+               -- in the block below, which is the only reason it is here.
+               -- `search_text` is the six columns that test looks in,
+               -- concatenated by the loader, with a GIN trigram index on
+               -- it; a word found in any one of the six is necessarily
+               -- found in their concatenation, so this removes only rows
+               -- the real test would have removed anyway. One token, not
+               -- all of them -- a superset filter stays a superset filter
+               -- however few of the conditions it applies, and one plain
+               -- `col ILIKE 'constant'` is a shape the planner can turn
+               -- into a bitmap scan. See V37.
+               AND (CAST(:qPre0 AS text) IS NULL
+                    OR p.search_text ILIKE CAST(:qPre0 AS text))
+               AND (CAST(:qPre1 AS text) IS NULL
+                    OR p.search_text ILIKE CAST(:qPre1 AS text))
+               AND (CAST(:qPre2 AS text) IS NULL
+                    OR p.search_text ILIKE CAST(:qPre2 AS text))
                AND (CAST(:q AS text) IS NULL
                     OR p.primary_mpn ILIKE CAST(:qSku AS text)
                     OR (CAST(:qTokens AS text[]) IS NOT NULL
@@ -375,6 +394,23 @@ public class CatalogRepository {
                -- that yields no usable token -- "%" or "---" -- must match
                -- nothing. Keying the gate on the token array conflated
                -- them and answered "%" with the whole catalogue.
+               -- An index can be used on this line and on no other
+               -- in the block below, which is the only reason it is here.
+               -- `search_text` is the six columns that test looks in,
+               -- concatenated by the loader, with a GIN trigram index on
+               -- it; a word found in any one of the six is necessarily
+               -- found in their concatenation, so this removes only rows
+               -- the real test would have removed anyway. One token, not
+               -- all of them -- a superset filter stays a superset filter
+               -- however few of the conditions it applies, and one plain
+               -- `col ILIKE 'constant'` is a shape the planner can turn
+               -- into a bitmap scan. See V37.
+               AND (CAST(:qPre0 AS text) IS NULL
+                    OR p.search_text ILIKE CAST(:qPre0 AS text))
+               AND (CAST(:qPre1 AS text) IS NULL
+                    OR p.search_text ILIKE CAST(:qPre1 AS text))
+               AND (CAST(:qPre2 AS text) IS NULL
+                    OR p.search_text ILIKE CAST(:qPre2 AS text))
                AND (CAST(:q AS text) IS NULL
                     OR p.primary_mpn ILIKE CAST(:qSku AS text)
                     OR (CAST(:qTokens AS text[]) IS NOT NULL
@@ -532,6 +568,9 @@ public class CatalogRepository {
         }
         var spec = db.sql(sql)
                 .param("q", normalizeQuery(query))
+                .param("qPre0", searchPrefilter(query, 0))
+                .param("qPre1", searchPrefilter(query, 1))
+                .param("qPre2", searchPrefilter(query, 2))
                 .param("qTokens", tokenQuery(query))
                 .param("qSku", skuQuery(query))
                 .param("brand", blankToNull(brandSlug))
@@ -602,6 +641,9 @@ public class CatalogRepository {
         }
         var spec = db.sql(sql)
                 .param("q", normalizeQuery(query))
+                .param("qPre0", searchPrefilter(query, 0))
+                .param("qPre1", searchPrefilter(query, 1))
+                .param("qPre2", searchPrefilter(query, 2))
                 .param("qTokens", tokenQuery(query))
                 .param("qSku", skuQuery(query))
                 .param("brand", blankToNull(brandSlug))
@@ -735,6 +777,23 @@ public class CatalogRepository {
                -- that yields no usable token -- "%" or "---" -- must match
                -- nothing. Keying the gate on the token array conflated
                -- them and answered "%" with the whole catalogue.
+               -- An index can be used on this line and on no other
+               -- in the block below, which is the only reason it is here.
+               -- `search_text` is the six columns that test looks in,
+               -- concatenated by the loader, with a GIN trigram index on
+               -- it; a word found in any one of the six is necessarily
+               -- found in their concatenation, so this removes only rows
+               -- the real test would have removed anyway. One token, not
+               -- all of them -- a superset filter stays a superset filter
+               -- however few of the conditions it applies, and one plain
+               -- `col ILIKE 'constant'` is a shape the planner can turn
+               -- into a bitmap scan. See V37.
+               AND (CAST(:qPre0 AS text) IS NULL
+                    OR p.search_text ILIKE CAST(:qPre0 AS text))
+               AND (CAST(:qPre1 AS text) IS NULL
+                    OR p.search_text ILIKE CAST(:qPre1 AS text))
+               AND (CAST(:qPre2 AS text) IS NULL
+                    OR p.search_text ILIKE CAST(:qPre2 AS text))
                AND (CAST(:q AS text) IS NULL
                     OR p.primary_mpn ILIKE CAST(:qSku AS text)
                     OR (CAST(:qTokens AS text[]) IS NOT NULL
@@ -1247,6 +1306,9 @@ public class CatalogRepository {
         var spec = db.sql(sql)
                 .param("country", f.country())
                 .param("q", normalizeQuery(f.query()))
+                .param("qPre0", searchPrefilter(f.query(), 0))
+                .param("qPre1", searchPrefilter(f.query(), 1))
+                .param("qPre2", searchPrefilter(f.query(), 2))
                 .param("qTokens", tokenQuery(f.query()))
                 .param("qSku", skuQuery(f.query()))
                 .param("kinds", f.kinds())
@@ -1761,6 +1823,84 @@ public class CatalogRepository {
             kept.add(pair);
         }
         return kept.length() == 0 ? path : path + "?" + kept;
+    }
+
+    /**
+     * One token of the query, as a pattern an index can be used on.
+     *
+     * <p>The search predicate asks whether every word appears in any of six
+     * columns, two of them in {@code merchant_offer}. Written as the
+     * negation it has to be -- no word may be missing from all six -- it is
+     * unindexable, and Postgres evaluates it once per product: measured at
+     * 481 ms over 32 758 products for a three-word query, 420 ms of which
+     * was the hop into the offers.
+     *
+     * <p>{@code product.search_text} is those six columns concatenated by
+     * the loader, with a GIN trigram index on it. A word in any one of them
+     * is in the concatenation, so {@code search_text ILIKE '%word%'} holds
+     * for every product the real predicate would keep. Putting it in front
+     * of the real predicate is therefore free of meaning and full of
+     * consequence: the exact test still decides, it just decides over the
+     * few hundred rows the index left rather than all of them.
+     *
+     * <p><b>Three tokens, not all of them, and not one.</b> A superset
+     * filter is still a superset filter however many of its conditions it
+     * applies, so the count is free to be whatever pays. One was not
+     * enough: for "nike air max" the best single token is "nike", which is
+     * 6 311 products -- a fifth of the catalogue and still far more than
+     * the 553 that match. Three slots intersect to roughly the answer, and
+     * three is where it stops because the SQL stays a constant string with
+     * three bound parameters. Generating a predicate per token would mean
+     * assembling three different queries per request to prefilter a
+     * fourth word that, by then, has nothing left to remove.
+     *
+     * <p>Ranked by the longest unbroken run of literal characters, because
+     * that is what the index can actually read: trigrams come from the
+     * literal parts, and a pattern whose longest run is under three
+     * characters leaves the planner nothing to look up. It is a proxy for
+     * selectivity rather than selectivity itself -- "nike" outranks "max"
+     * and is the commoner word -- but it is the one ranking available
+     * without asking the statistics, and getting it wrong costs a wider
+     * candidate set rather than a wrong answer.
+     *
+     * @param rank 0 for the best token, 1 for the next, 2 for the one
+     *             after; null once the query has run out of words, which
+     *             leaves that slot's condition switched off.
+     */
+    static String searchPrefilter(String query, int rank) {
+        String[] tokens = tokenQuery(query);
+        if (tokens == null || rank >= tokens.length) {
+            return null;
+        }
+        String[] ranked = tokens.clone();
+        Arrays.sort(ranked, Comparator.comparingInt(
+                (String token) -> longestLiteralRun(token)).reversed());
+        return "%" + ranked[rank] + "%";
+    }
+
+    /**
+     * The longest run of characters ILIKE will match literally.
+     *
+     * <p>{@code %} is a wildcard and {@code \} escapes the next character,
+     * so neither is something the trigram index can look for; what counts
+     * is the longest stretch between them.
+     */
+    private static int longestLiteralRun(String pattern) {
+        int best = 0;
+        int run = 0;
+        for (int i = 0; i < pattern.length(); i++) {
+            char c = pattern.charAt(i);
+            if (c == '%') {
+                run = 0;
+            } else if (c == '\\') {
+                i++;
+                run = 0;
+            } else {
+                run++;
+                best = Math.max(best, run);
+            }
+        }
+        return best;
     }
 
     static String[] tokenQuery(String query) {
