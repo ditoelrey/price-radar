@@ -5,7 +5,10 @@ import java.sql.SQLException;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
+import java.util.Set;
+import java.util.StringJoiner;
 
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -1640,40 +1643,102 @@ public class CatalogRepository {
      * pasted title has the merchant's word order, not ours.
      */
     /**
+     * Query parameters that identify the shopper or the campaign rather
+     * than the product. Dropped by name, because the alternative -- the
+     * whole query string -- throws away the product on two shops.
+     *
+     * <p>{@code segment}, {@code grupa} and {@code podgrupa} are the shelf
+     * the shopper arrived from on the Sport-M and Sizeer platform, not the
+     * product. Measured: 1 019 of Sport-M's 5 788 stored URLs carry them
+     * and 4 769 do not, for the same catalogue, so the same product can be
+     * pasted in either form and both have to land on it.
+     */
+    private static final Set<String> TRACKING_PARAMS = Set.of(
+            "fbclid", "gclid", "gbraid", "wbraid", "msclkid", "dclid",
+            "yclid", "twclid", "ttclid", "igshid", "mc_cid", "mc_eid",
+            "srsltid", "mkt_tok", "epik", "li_fat_id", "s_kwcid", "trk",
+            "ref", "referrer", "source", "_ga", "_gl",
+            "segment", "grupa", "podgrupa");
+
+    /** The same, for the families that number their parameters. */
+    private static final List<String> TRACKING_PREFIXES =
+            List.of("utm_", "pk_", "piwik_", "hsa_", "oly_");
+
+    /**
      * A pasted product link, without what the platform stapled to it.
      *
-     * Pasting a shop's URL into the search box already works, and it works
-     * by accident of the token search: every word of the query has to be
-     * found somewhere, and one of the places it looks is the offer's own
+     * <p>Pasting a shop's URL into the search box already works, and it
+     * works by accident of the token search: every word of the query has to
+     * be found somewhere, and one of the places it looks is the offer's own
      * `product_url`. `https`, `www`, `sportvision` and `patiki` are all in
      * there, so the right product comes back alone.
      *
-     * Which also means a link shared on Facebook or Viber matches nothing.
-     * `?utm_source=fb&ref=1` adds `utm`, `source`, `fb` and `ref` to the
-     * list of words that must appear, and they appear in no URL we hold --
-     * so the shopper who took the trouble to paste a link gets an empty
-     * page. Measured: the same URL answers with one product without the
-     * suffix and zero with it.
+     * <p>Which also means a link shared on Facebook or Viber matches
+     * nothing. `?utm_source=fb&ref=1` adds `utm`, `source`, `fb` and `ref`
+     * to the list of words that must appear, and they appear in no URL we
+     * hold -- so the shopper who took the trouble to paste a link gets an
+     * empty page. Measured: the same URL answers with one product without
+     * the suffix and zero with it.
      *
-     * Only for something that looks like a URL. A `?` in ordinary text is a
-     * question, and the words after it are the search.
+     * <p><b>Why by name and not at the `?`.</b> Cutting everything from the
+     * first `?` was the first fix, and it is correct only while the product
+     * lives in the path. Sport-M and Sizeer run a platform that puts it in
+     * the query string -- every one of their URLs is
+     * `/ProductCatalog/ProductDetails?ProductID=W5011996A-1KD`, with a path
+     * identical across the whole shop. So the cut removed the only part
+     * that said which product, and the pattern that was left matched the
+     * entire merchant: measured, a pasted Sport-M link answered with 5 647
+     * products and a Sizeer one with 2 865. Not an empty page, which is at
+     * least legible as a miss, but 22 percent of the catalogue -- 8 655
+     * offers -- that a shopper could not reach by the one gesture the chip
+     * invites.
+     *
+     * <p>So the known hitchhikers go and anything else stays. An unknown
+     * parameter kept is a token that must be found, which risks a miss on
+     * one product; the query string dropped wholesale is a guaranteed miss
+     * on every product of two shops.
+     *
+     * <p>Only for something that looks like a URL. A `?` in ordinary text
+     * is a question, and the words after it are the search.
      */
     static String withoutTrackingParams(String query) {
-        String lower = query.toLowerCase(java.util.Locale.ROOT);
+        String lower = query.toLowerCase(Locale.ROOT);
         boolean looksLikeUrl = lower.contains("http://")
                 || lower.contains("https://")
                 || lower.contains("www.");
         if (!looksLikeUrl) {
             return query;
         }
-        int cut = query.indexOf('?');
-        // The fragment goes too, for the same reason and from the same
-        // sharing buttons.
+        // The fragment goes whole, from the same sharing buttons. Nothing
+        // we store has one, so it can only ever cost a match.
         int hash = query.indexOf('#');
-        if (hash >= 0 && (cut < 0 || hash < cut)) {
-            cut = hash;
+        String head = hash < 0 ? query : query.substring(0, hash);
+        int mark = head.indexOf('?');
+        if (mark < 0) {
+            return head;
         }
-        return cut < 0 ? query : query.substring(0, cut);
+        String path = head.substring(0, mark);
+        StringJoiner kept = new StringJoiner("&");
+        for (String pair : head.substring(mark + 1).split("&")) {
+            int equals = pair.indexOf('=');
+            String key = (equals < 0 ? pair : pair.substring(0, equals))
+                    .trim().toLowerCase(Locale.ROOT);
+            // A key with no value says nothing about which product this
+            // is, and `?ProductID=` would otherwise contribute the word
+            // `ProductID` to every search.
+            if (key.isEmpty() || equals < 0
+                    || pair.substring(equals + 1).isBlank()) {
+                continue;
+            }
+            if (TRACKING_PARAMS.contains(key)) {
+                continue;
+            }
+            if (TRACKING_PREFIXES.stream().anyMatch(key::startsWith)) {
+                continue;
+            }
+            kept.add(pair);
+        }
+        return kept.length() == 0 ? path : path + "?" + kept;
     }
 
     static String[] tokenQuery(String query) {
