@@ -1,9 +1,16 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import { usePathname } from "next/navigation";
-import { Search, X } from "lucide-react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  useTransition,
+  type FormEvent,
+} from "react";
+import { usePathname, useRouter } from "next/navigation";
+import { Loader2, Search, X } from "lucide-react";
 
+import { listingHref } from "@/lib/navigation";
 import { cn } from "@/lib/utils";
 
 const PLACEHOLDER = "Пронајди ја најдобрата понуда…";
@@ -13,10 +20,12 @@ function SearchField({
   query,
   inputRef,
   autoFocus,
+  pending,
 }: {
   query?: string;
   inputRef?: React.Ref<HTMLInputElement>;
   autoFocus?: boolean;
+  pending?: boolean;
 }) {
   return (
     <>
@@ -28,7 +37,14 @@ function SearchField({
           claimed the four fragrance verticals did not exist; the same
           silence hid облека and опрема before them. */}
       <input type="hidden" name="kind" value="all" />
-      <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+      {/* Same trade as the home page's box: the magnifier is decorative,
+          so it is the one element that can report the search without
+          moving anything or taking a control away mid-press. */}
+      {pending ? (
+        <Loader2 className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 animate-spin text-primary" />
+      ) : (
+        <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+      )}
       <input
         ref={inputRef}
         type="search"
@@ -64,6 +80,8 @@ function SearchField({
 export function HeaderSearch({ query }: { query?: string }) {
   const [open, setOpen] = useState(false);
   const field = useRef<HTMLInputElement>(null);
+  const router = useRouter();
+  const [pending, startTransition] = useTransition();
   // The home page has its own search, the size of a hero and the first
   // thing on the screen. Rendering this one above it gave a shopper two
   // boxes a centimetre apart -- or, on a phone, a magnifier that opens a
@@ -87,13 +105,36 @@ export function HeaderSearch({ query }: { query?: string }) {
 
   if (onHome) return null;
 
+  /**
+   * Submit as a client navigation, for the reason the home page's box
+   * does: `action="/products"` alone is a full document load, so between
+   * pressing Enter and the new listing there is a second and a half in
+   * which React is not running and nothing on the page can say so.
+   *
+   * The `action` stays, and is what runs with JavaScript off.
+   *
+   * Read off the submitted form rather than a ref, which is also what
+   * lets one handler serve both of them: the desktop field and the phone
+   * one are two elements, but `currentTarget` is whichever was submitted.
+   */
+  function onSubmit(event: FormEvent<HTMLFormElement>) {
+    const typed = String(new FormData(event.currentTarget).get("q") ?? "")
+      .trim();
+    if (!typed) return;
+    event.preventDefault();
+    startTransition(() => {
+      router.push(listingHref({ kind: "all", q: typed }));
+    });
+  }
+
   return (
     <>
       <form
         action="/products"
+        onSubmit={onSubmit}
         className="relative mx-auto hidden w-full max-w-2xl sm:block"
       >
-        <SearchField query={query} />
+        <SearchField query={query} pending={pending} />
       </form>
 
       <button
@@ -116,8 +157,17 @@ export function HeaderSearch({ query }: { query?: string }) {
           tap, and leave a shopper looking at a page with no name on it. */}
       {open && (
         <div className="absolute inset-x-0 top-full border-b bg-background p-3 shadow-sm sm:hidden">
-          <form action="/products" className="relative">
-            <SearchField query={query} inputRef={field} autoFocus />
+          <form
+            action="/products"
+            onSubmit={onSubmit}
+            className="relative"
+          >
+            <SearchField
+              query={query}
+              inputRef={field}
+              autoFocus
+              pending={pending}
+            />
           </form>
         </div>
       )}

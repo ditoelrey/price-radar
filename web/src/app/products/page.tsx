@@ -5,6 +5,7 @@ import { SearchX } from "lucide-react";
 
 import { fetchFacets, searchProducts, type FacetOption } from "@/lib/api";
 import { formatSizeEu } from "@/lib/format";
+import { looksLikeLink } from "@/lib/search";
 import { ActiveFilters } from "@/components/catalog/active-filters";
 import { FilterRail } from "@/components/catalog/filter-rail";
 import {
@@ -203,10 +204,25 @@ export default async function ProductsPage({
   // themselves: the API leaves each group's own filter out of that group's
   // count. Asking without them -- which is what the old brand and shop calls
   // did -- gives counts for a page the shopper is not on.
-  const [result, facets] = await Promise.all([
-    searchProducts({ ...query, sort: filters.sort, page, pageSize: 24 }),
-    fetchFacets(query),
-  ]);
+  //
+  // Except for a pasted shop link, which is a lookup wearing a search's
+  // clothes. It resolves to exactly one product by construction, the branch
+  // below redirects to that product, and the sidebar it would have been
+  // given is discarded on the way -- so asking for it costs the shopper the
+  // slowest call on this page for nothing. Measured: the facet call is
+  // 1.25s against the listing's 0.49s, which made a pasted link the slowest
+  // thing the site does and also the one it advertises on the home page.
+  //
+  // Deferred rather than dropped. A link to a product no shop here carries,
+  // or to a category page rather than a product, lands in exactly the same
+  // place and still has to render a real listing -- so it asks below,
+  // serially, which is the right price for the path that only runs when a
+  // paste misses.
+  const listing = { ...query, sort: filters.sort, page, pageSize: 24 };
+  const pastedLink = looksLikeLink(filters.q ?? "");
+  const [result, eagerFacets] = pastedLink
+    ? ([await searchProducts(listing), undefined] as const)
+    : await Promise.all([searchProducts(listing), fetchFacets(query)]);
 
   // A search that matched exactly one product is not a result list, it is
   // that product. Making someone read a page holding one card and then
@@ -235,8 +251,20 @@ export default async function ProductsPage({
   ) {
     // `redirect` throws, so nothing below runs and the browser makes one
     // navigation: no flash of a one-card grid on the way.
+    //
+    // Reached before the facets are asked for on the pasted-link path,
+    // which is the whole point of deferring them. Note that with
+    // `loading.tsx` in place this is no longer an HTTP redirect on a cold
+    // navigation -- the shell has already been streamed by the time this
+    // throws, so Next finishes the job on the client. The shopper sees the
+    // skeleton and then the product, which is strictly more than the blank
+    // 1.85s they used to get before the 307.
     redirect(`/products/${result.items[0].slug}`);
   }
+
+  // The link missed, or this is an ordinary search. Either way the page is
+  // about to draw a sidebar, so it needs the counts.
+  const facets = eagerFacets ?? (await fetchFacets(query));
 
   // ------------------------------------------------------------ the controls
   // Nouns, because a filter heading names a department rather than

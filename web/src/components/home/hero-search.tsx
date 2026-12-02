@@ -1,26 +1,37 @@
 "use client";
 
-import { useRef, useState } from "react";
-import Link from "next/link";
-import { Check, Link2, Search } from "lucide-react";
+import { useRef, useState, useTransition, type FormEvent } from "react";
+import Link, { useLinkStatus } from "next/link";
+import { useRouter } from "next/navigation";
+import { Check, Link2, Loader2, Search } from "lucide-react";
 
 import { listingHref } from "@/lib/navigation";
+import { QUICK_SEARCHES, looksLikeLink } from "@/lib/search";
 import { cn } from "@/lib/utils";
 
 const DEFAULT_PLACEHOLDER = "Најди ја најдобрата понуда…";
 const LINK_PLACEHOLDER = "Пребарај производ со линк од продавница";
 
-/** The three things most often typed into this box. */
-const QUICK_SEARCHES = ["Nike Air Force", "Adidas Samba", "Versace Eros"];
-
-/** Enough to recognise a pasted address without parsing one. */
-function looksLikeLink(value: string): boolean {
-  const lower = value.toLowerCase();
-  return (
-    lower.includes("http://") ||
-    lower.includes("https://") ||
-    lower.includes("www.")
-  );
+/**
+ * The spinner on the chip that was clicked, and on no other.
+ *
+ * `useLinkStatus` reports the state of the nearest `Link` above it, so one
+ * component rendered inside each chip gives every chip its own answer with
+ * no state to lift, no id to match against and nothing to reset when the
+ * navigation lands. It is also why this is a component and not a hook call
+ * in the loop: the hook has to run under the `Link`, not beside it.
+ *
+ * Only the clicked chip changes. Fading the others would dim three things
+ * to say what one spinner already says, and after the listing's loading
+ * skeleton went in there is barely a frame in which any of it is on screen.
+ */
+function ChipSpinner() {
+  const { pending } = useLinkStatus();
+  if (!pending) return null;
+  // 12px: large enough to read as motion next to 12px text, small enough
+  // that the chip does not change width when it appears -- the gap and the
+  // icon together are the padding the chip already had.
+  return <Loader2 className="size-3 animate-spin" aria-hidden />;
 }
 
 /**
@@ -40,16 +51,57 @@ function looksLikeLink(value: string): boolean {
  */
 export function HeroSearch() {
   const field = useRef<HTMLInputElement>(null);
+  const router = useRouter();
   const [placeholder, setPlaceholder] = useState(DEFAULT_PLACEHOLDER);
   const [isLink, setIsLink] = useState(false);
+  const [pending, startTransition] = useTransition();
+
+  /**
+   * Submit as a client navigation instead of a form GET.
+   *
+   * The form was a plain `action="/products"`, which is a full document
+   * load: React is not involved, the page is replaced rather than
+   * re-rendered, and nothing here can show that anything is happening. The
+   * shopper pressed Барај and watched the home page sit still for about a
+   * second and a half.
+   *
+   * `router.push` inside a transition makes it a navigation React owns, so
+   * `pending` is true for exactly as long as the server is working and the
+   * listing's `loading.tsx` can paint immediately.
+   *
+   * `action` stays on the form. Without JavaScript the button still
+   * submits, to the same place, with the same two fields -- this only
+   * intercepts when there is something to intercept with.
+   */
+  function onSubmit(event: FormEvent<HTMLFormElement>) {
+    const typed = field.current?.value.trim() ?? "";
+    if (!typed) return;
+    event.preventDefault();
+    startTransition(() => {
+      router.push(listingHref({ kind: "all", q: typed }));
+    });
+  }
 
   return (
     <>
-      <form action="/products" className="relative mx-auto mt-6 max-w-2xl">
+      <form
+        action="/products"
+        onSubmit={onSubmit}
+        className="relative mx-auto mt-6 max-w-2xl"
+      >
         {/* The search covers the whole catalogue; without this the API
             would answer "Versace" with footwear alone. */}
         <input type="hidden" name="kind" value="all" />
-        <Search className="pointer-events-none absolute left-4 top-1/2 size-5 -translate-y-1/2 text-muted-foreground" />
+        {/* The magnifier is the one thing on this form that is purely
+            decorative, which makes it the right place to say the search is
+            running: nothing moves, nothing is disabled, and the icon the
+            shopper was looking at when they pressed the button is the icon
+            that answers them. */}
+        {pending ? (
+          <Loader2 className="pointer-events-none absolute left-4 top-1/2 size-5 -translate-y-1/2 animate-spin text-primary" />
+        ) : (
+          <Search className="pointer-events-none absolute left-4 top-1/2 size-5 -translate-y-1/2 text-muted-foreground" />
+        )}
         <input
           ref={field}
           type="search"
@@ -93,9 +145,10 @@ export function HeroSearch() {
           <Link
             key={term}
             href={listingHref({ kind: "all", q: term })}
-            className="rounded-full border border-input bg-background px-3.5 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:border-primary hover:text-foreground"
+            className="inline-flex items-center gap-1.5 rounded-full border border-input bg-background px-3.5 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:border-primary hover:text-foreground"
           >
             {term}
+            <ChipSpinner />
           </Link>
         ))}
 
