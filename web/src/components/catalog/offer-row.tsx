@@ -76,16 +76,22 @@ export function OfferRow({
     <div
       className={cn(
         "grid grid-cols-1 gap-4 border-t p-4 transition-colors",
+        // Every row carries the rail, transparent until there is
+        // something to say with it. Colouring a border that was not
+        // there would move the row's content three pixels right of the
+        // rows above it.
+        "border-l-[3px] border-l-transparent",
         // Fixed track widths, not `auto`. Each row is its own grid, so
         // auto-sized columns measure their own content: a row whose button
         // reads „Види сепак" rather than „Види понуда" shifts its
         // neighbours, and the logo column stops being a column. Measured
         // at 1.6px of drift between rows before pinning these.
         "sm:grid-cols-[minmax(0,1fr)_7rem_20rem] sm:items-center sm:gap-8",
-        // A tint on the whole row, not a badge in a corner: the thing a
-        // shopper needs to know about this row is true of all of it, and
-        // a run of them should be skimmable as a block.
-        soldOut && "bg-soldout-muted",
+        // A tint and a rail down the left edge. The tint is what makes
+        // the row look unlike its neighbours; the rail is what makes a
+        // run of them read as one block from the edge of the table,
+        // which a tint alone did not do strongly enough.
+        soldOut && "border-l-soldout/55 bg-soldout-muted",
         isBest && "bg-price-muted/50",
       )}
     >
@@ -107,11 +113,12 @@ export function OfferRow({
           <MerchantLogo
             slug={offer.merchantSlug}
             name={offer.merchantName}
-            className={cn("h-6 w-20 sm:hidden", soldOut && "opacity-60")}
+            className={cn(
+              "h-6 w-20 sm:hidden",
+              soldOut && "opacity-60 grayscale",
+            )}
           />
-          <span className={cn("font-semibold", soldOut && "text-soldout")}>
-            {offer.merchantName}
-          </span>
+          <span className="font-semibold">{offer.merchantName}</span>
 
           {offer.merchantRating !== null && (
             <span className="tnum text-xs text-muted-foreground">
@@ -163,13 +170,10 @@ export function OfferRow({
             className={cn(
               "font-medium",
               stock.tone === "good" && "text-price",
-              // Slate, not `destructive`. Red is the colour this app uses
-              // for something having gone wrong, and a shop being out of a
-              // size has not: it is one of the normal answers the table
-              // exists to give. It also sat a few degrees from the coral
-              // discount badge, so two unrelated reds could appear on one
-              // row.
-              stock.tone === "bad" && "text-soldout",
+              // Red, and the only red on the row. The surfaces say the
+              // row is inactive; this one word says why, and it is the
+              // word a shopper scans for.
+              stock.tone === "bad" && "text-destructive",
               stock.tone === "unknown" && "text-muted-foreground",
             )}
           >
@@ -206,7 +210,11 @@ export function OfferRow({
       <div
         className={cn(
           "hidden justify-center sm:flex",
-          soldOut && "opacity-60",
+          // Grey as well as faint. A shop's colours are the loudest thing
+          // in this column, and a faded Nike swoosh is still a swoosh --
+          // draining it is what makes the row read as inactive rather
+          // than badly rendered.
+          soldOut && "opacity-60 grayscale",
         )}
       >
         <MerchantLogo slug={offer.merchantSlug} name={offer.merchantName} />
@@ -221,11 +229,15 @@ export function OfferRow({
               unpriced
                 ? "text-base font-semibold text-soldout"
                 : "text-xl",
-              // A price nobody can act on should not be the heaviest thing
-              // in the row. Same size, so the column still lines up and
-              // the figure is still comparable -- it is the weight and the
+              // Struck through, which is the one mark that means "this
+              // number is not available" in every catalogue a shopper has
+              // ever used, and the only signal here that needs no colour
+              // to be read. Same size, so the column still lines up and
+              // the figure is still comparable; it is the weight and the
               // colour that step back, not the number.
-              !unpriced && soldOut && "font-semibold text-soldout",
+              !unpriced &&
+                soldOut &&
+                "font-semibold text-soldout line-through decoration-soldout/45 decoration-[1.5px]",
             )}
           >
             {unpriced ? "Распродадено" : formatMoney(variant.totalPrice)}

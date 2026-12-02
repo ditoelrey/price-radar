@@ -1,7 +1,14 @@
+import { Fragment } from "react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
-import { ChevronRight, ImageIcon, Info, Store } from "lucide-react";
+import {
+  ChevronRight,
+  CircleSlash,
+  ImageIcon,
+  Info,
+  Store,
+} from "lucide-react";
 
 import { getProduct, type Offer } from "@/lib/api";
 import { formatMoney, formatSizeEu, sizeDisplayLabel } from "@/lib/format";
@@ -209,6 +216,11 @@ export default async function ProductDetailPage({
     category: product.category ?? undefined,
   };
   const rows = rowsFor(product.offers, sizeEu, size);
+  // Where the shops that have it stop and the shops that do not begin.
+  // `rowsFor` has already sorted the second group to the bottom, so this
+  // is the one index the table needs to know in order to put a heading
+  // between them. -1 when every shop has stock, which is the common case.
+  const firstSoldOut = rows.findIndex((row) => row.availableSizes === 0);
   // A bottle is sized in millilitres and the words for it are different all
   // the way down: пакување rather than големина, and a note rather than a
   // warning when the headline belongs to another one.
@@ -659,16 +671,38 @@ export default async function ProductDetailPage({
             </div>
           ) : (
             rows.map((row, index) => (
-              <OfferRow
-                key={row.offer.id}
-                offer={row.offer}
-                variant={row.variant}
-                rank={index + 1}
-                isBest={index === 0 && row.availableSizes > 0}
-                availableSizes={row.availableSizes}
-                totalSizes={row.totalSizes}
-                sizeFiltered={sizeEu !== undefined}
-              />
+              <Fragment key={row.offer.id}>
+                {/* The shops with nothing to sell are already sorted to
+                    the bottom, so they form a block -- and a block with a
+                    heading is a different section, which is a stronger
+                    thing to be than a differently coloured row. The row
+                    styling says "not this one"; the heading says "none of
+                    the rest", once, and stops the shopper reading four
+                    more prices to find that out.
+
+                    Only when the two kinds are both present. A table
+                    where every shop is out needs no heading to divide it
+                    from the shops that are not out, and one where none is
+                    needs no heading at all. */}
+                {index === firstSoldOut && firstSoldOut > 0 && (
+                  <div className="flex items-center gap-2 border-t bg-soldout-muted px-4 py-2.5 text-[11px] font-semibold uppercase tracking-wide text-soldout">
+                    <CircleSlash className="size-3.5 shrink-0" />
+                    Моментално недостапно{" "}
+                    <span className="font-normal normal-case tracking-normal text-soldout/80">
+                      · цените се последните што ги видовме
+                    </span>
+                  </div>
+                )}
+                <OfferRow
+                  offer={row.offer}
+                  variant={row.variant}
+                  rank={index + 1}
+                  isBest={index === 0 && row.availableSizes > 0}
+                  availableSizes={row.availableSizes}
+                  totalSizes={row.totalSizes}
+                  sizeFiltered={sizeEu !== undefined}
+                />
+              </Fragment>
             ))
           )}
 
