@@ -997,8 +997,15 @@ public class CatalogRepository {
      * 3XL, L, M, S, XL.
      */
     static String sizeFacetSql(SizeAxis axis) {
-        String where = facetWhere(Facet.SIZE, axis);
-        return "SELECT axis, value, product_count\n  FROM (\n"
+        return "WITH matched AS MATERIALIZED (\n"
+                + "SELECT p.id,\n"
+                + "       s.available_sizes_eu,\n"
+                + "       s.available_sizes_alpha,\n"
+                + "       s.available_volumes_ml\n"
+                + FACET_FROM
+                + facetWhere(Facet.SIZE, axis)
+                + ")\n"
+                + "SELECT axis, value, product_count\n  FROM (\n"
                 // Trailing zeros off the EU number: the column is numeric
                 // with a scale, so the raw text of a 42 reads "42.000" and of
                 // a 42.5 "42.500", and the chip has to say what the shop
@@ -1006,31 +1013,46 @@ public class CatalogRepository {
                 + sizeBranch("eu", "available_sizes_eu",
                         "trim(trailing '.' from "
                         + "trim(trailing '0' from opt.v::text))",
-                        "opt.v::numeric", where)
+                        "opt.v::numeric")
                 + "UNION ALL\n"
                 + sizeBranch("alpha", "available_sizes_alpha", "opt.v",
-                        "alpha_size_rank(opt.v)::numeric", where)
+                        "alpha_size_rank(opt.v)::numeric")
                 + "UNION ALL\n"
                 + sizeBranch("ml", "available_volumes_ml", "opt.v::text",
-                        "opt.v::numeric", where)
+                        "opt.v::numeric")
                 + ") AS opts\n ORDER BY axis, ord\n";
     }
 
     /**
-     * One axis of the size facet.
+     * One axis of the size facet, counted off the shared match set.
      *
-     * <p>Concatenated rather than formatted: {@code where} carries the search
-     * predicate, whose {@code '%' || needle.tok || '%'} would be read as a
-     * format specifier and throw.
+     * <p>Each branch used to carry the whole {@code FROM} and the whole
+     * {@code WHERE} itself, which made the three of them three independent
+     * scans of the catalogue. Affordable while the filter is a category;
+     * ruinous when it is a search. The token predicate is a correlated
+     * {@code NOT EXISTS} over every product and, inside that, every active
+     * offer; it cannot use an index in that shape -- it is a negation of an
+     * OR across six columns in two tables -- so the planner ran it 32 758
+     * times. Per branch. Measured on "nike air max": 1 828 ms for the
+     * statement against 481 ms for the predicate alone, and since the seven
+     * facet queries run in parallel this one statement was the whole
+     * endpoint's latency and most of the page's.
+     *
+     * <p>So the predicate moved into one CTE and the branches read from it.
+     * Same 46 rows, 780 ms.
+     *
+     * <p>{@code MATERIALIZED} is load-bearing, not decoration. Postgres
+     * inlines a CTE referenced more than once when it can, and inlining this
+     * one into all three branches reconstructs exactly the query this
+     * replaced -- with no error and no sign of it except the time.
      */
     private static String sizeBranch(String axis, String column, String value,
-                                     String ord, String where) {
+                                     String ord) {
         return "SELECT '" + axis + "' AS axis, " + value + " AS value,\n"
                 + "       " + ord + " AS ord,\n"
-                + "       count(DISTINCT p.id) AS product_count\n"
-                + FACET_FROM
-                + "  CROSS JOIN LATERAL unnest(s." + column + ") AS opt(v)\n"
-                + where
+                + "       count(DISTINCT m.id) AS product_count\n"
+                + "  FROM matched m\n"
+                + "  CROSS JOIN LATERAL unnest(m." + column + ") AS opt(v)\n"
                 + " GROUP BY 1, 2, 3\n";
     }
 
