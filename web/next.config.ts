@@ -1,5 +1,15 @@
 import type { NextConfig } from "next";
 
+/**
+ * Where the Spring API lives, for the proxied routes below.
+ *
+ * Read here, at module scope, which means `next build` reads it: the
+ * `rewrites()` result is written into the standalone server's route
+ * manifest and is not re-evaluated when the server starts. So this value
+ * comes from the build, not from the container's environment -- see the
+ * `API_BASE_URL` build arg in `web/Dockerfile`. The default is for
+ * `next dev` on a laptop, where the API really is on localhost.
+ */
 const API_BASE = (process.env.API_BASE_URL ?? "http://localhost:8080").replace(
   /\/$/,
   "",
@@ -43,10 +53,15 @@ const nextConfig: NextConfig = {
     ];
   },
 
-  // Images are hotlinked from the shops' own CDNs for the MVP. They are
-  // served through a plain <img>, not next/image, because a remote allowlist
-  // would need editing every time a merchant is added — and would fail
-  // closed, blanking that shop's photos with no error anywhere.
+  // Product photos are served through a plain <img>, not next/image.
+  //
+  // 30 394 of the 32 751 products with a photo are self-hosted and come
+  // back from the API as a relative `/media/...`, which the rewrite above
+  // carries; the remaining 2 357 have no local copy yet and are hotlinked
+  // from the shop's own CDN. next/image would need a `remotePatterns`
+  // allowlist for that second group — one edited every time a merchant is
+  // added, and one that fails closed, blanking that shop's photos with no
+  // error anywhere.
   images: { unoptimized: true },
 
   experimental: {

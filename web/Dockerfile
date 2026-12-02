@@ -27,6 +27,17 @@ COPY . .
 # site's own URL has to be known here rather than at startup.
 ARG NEXT_PUBLIC_SITE_URL
 ENV NEXT_PUBLIC_SITE_URL=${NEXT_PUBLIC_SITE_URL}
+# And so is `rewrites()`. `next build` evaluates it and writes the result
+# into the standalone server's route manifest, so the API's address has to
+# be known here as well -- a runtime `API_BASE_URL` reaches the
+# server-side data fetches in `lib/api.ts` and never the rewrite.
+#
+# Which is why the first run of the site in Docker served every product
+# photo and every buy button as a 500: the manifest had been built with
+# the config's host default, and inside this network `localhost:8080` is
+# the storefront's own container. The default here is the compose service.
+ARG API_BASE_URL=http://api:8080
+ENV API_BASE_URL=${API_BASE_URL}
 ENV NEXT_TELEMETRY_DISABLED=1
 RUN npm run build
 
