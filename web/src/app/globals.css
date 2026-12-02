@@ -49,6 +49,21 @@
     --discount: 352 76% 46%;
     --discount-muted: 352 80% 96%;
 
+    /*
+     * The third state a row can be in, after "cheapest" and "ordinary":
+     * this shop had it and does not now.
+     *
+     * Cool on purpose. Green says buy and coral says hurry, and both are
+     * already spoken for on this table; a sold-out row has to be legible
+     * as *not* an offer without competing with either, so it steps back
+     * into slate rather than forward into red. The surface is a few
+     * degrees of blue away from `--muted`, which is enough to separate a
+     * run of sold-out rows from the white ones above them and not enough
+     * to read as a highlight.
+     */
+    --soldout: 215 22% 46%;
+    --soldout-muted: 208 44% 97%;
+
     --radius: 0.75rem;
   }
 
@@ -83,6 +98,12 @@
     --price-muted: 158 40% 16%;
     --discount: 352 72% 62%;
     --discount-muted: 352 40% 18%;
+
+    /* Lighter than the card rather than darker: in the dark theme a row
+       that recedes disappears, so the sold-out surface lifts slightly
+       and stays cool. */
+    --soldout: 214 16% 64%;
+    --soldout-muted: 215 20% 16%;
   }
 }
 

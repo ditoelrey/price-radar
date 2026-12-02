@@ -53,6 +53,11 @@ export default {
           DEFAULT: "hsl(var(--discount))",
           muted: "hsl(var(--discount-muted))",
         },
+        // And the thing a shopper is looking at when neither applies.
+        soldout: {
+          DEFAULT: "hsl(var(--soldout))",
+          muted: "hsl(var(--soldout-muted))",
+        },
         border: "hsl(var(--border))",
         input: "hsl(var(--input))",
         ring: "hsl(var(--ring))",
