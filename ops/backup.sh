@@ -25,8 +25,9 @@
 # or, with cron:
 #   15 5 * * *  cd /srv/price-radar && ops/backup.sh >> /var/log/topcena-backup.log 2>&1
 #
-# 05:15 rather than midnight: the sweep starts at 02:00 and takes about
-# four hours, and a dump taken mid-sweep captures a catalogue halfway
+# 07:00 rather than midnight: the sweep starts at 02:00 and took 249
+# minutes on 2026-12-03, and a dump taken mid-sweep captures a catalogue
+# halfway
 # through being rewritten. Not corrupt -- pg_dump is a consistent snapshot
 # -- but a restore from it would show a night that never finished.
 

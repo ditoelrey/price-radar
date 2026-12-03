@@ -2,11 +2,20 @@
 Description=Daily TopCena.mk database backup
 
 [Timer]
-# 05:15, after the 02:00 sweep has finished -- it runs about four hours.
-# A dump taken mid-sweep is consistent but captures a catalogue halfway
-# through being rewritten, which is a restore nobody wants to reason
-# about at the moment they need it.
-OnCalendar=*-*-* 05:15:00
+# 07:00, after the 02:00 sweep has finished. A dump taken mid-sweep is
+# consistent but captures a catalogue halfway through being rewritten,
+# which is a restore nobody wants to reason about at the moment they
+# need it.
+#
+# This said 05:15 and called it "after the sweep", on an estimate of four
+# hours -- but 02:00 plus four hours is 06:00, so the time and the reason
+# given for it never agreed. The sweep is now measured rather than
+# estimated: 249 minutes on 2026-12-03, finishing at 06:09. 05:15 was
+# landing squarely in the middle of promotion.
+#
+# 07:00 leaves about 50 minutes of headroom. A full sweep (FULL_SWEEP=1)
+# runs considerably longer and would need this moved again.
+OnCalendar=*-*-* 07:00:00
 # Catch up after a reboot rather than skipping the day silently.
 Persistent=true
 # So a fleet of timers does not all fire on the same second.

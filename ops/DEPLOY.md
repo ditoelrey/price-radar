@@ -133,7 +133,7 @@ systemctl enable --now topcena-backup.timer
 systemctl list-timers topcena-backup.timer
 ```
 
-Daily at 05:15, after the sweep. 30 daily and 8 weekly dumps in
+Daily at 07:00, after the sweep. 30 daily and 8 weekly dumps in
 `/srv/price-radar/backups`. Verify one by hand before trusting the timer:
 
 ```sh
