@@ -1,0 +1,17 @@
+# The build context is this directory, and `docker build` uploads all of it
+# before the first instruction runs. `.venv` alone is a few hundred
+# megabytes of Linux-incompatible Windows wheels that the image rebuilds
+# from pyproject.toml anyway.
+.venv/
+venv/
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+htmlcov/
+.coverage
+# Review CSVs are deliberately untracked and are nobody's business inside
+# an image.
+*.csv

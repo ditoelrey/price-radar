@@ -1,0 +1,78 @@
+# The edge. Terminates TLS, redirects www, and hands everything else to the
+# storefront.
+#
+# Caddy gets and renews the certificate itself over ACME, which is the whole
+# reason it is here rather than nginx: there is no certbot, no renewal cron
+# and no third file that has to agree with the other two about a path. What
+# it needs in exchange is port 80 reachable from the internet, because that
+# is where the HTTP-01 challenge lands.
+#
+# Mounted read-only. Changing it is `docker compose --profile proxy restart
+# caddy`, or `caddy reload` inside the container for no dropped connections.
+
+{
+	# Let's Encrypt warns this address before a certificate expires and when
+	# issuance starts failing. Unset is allowed and means the first notice
+	# of a problem is the outage itself.
+	email {$ACME_EMAIL}
+
+	# Uncomment while you are pointing DNS at a new box. The staging CA
+	# issues untrusted certificates -- the browser will complain, which is
+	# the point -- but it does not count against the five-per-week limit on
+	# the real one, and that limit is how a misconfigured first attempt
+	# turns into a week of waiting.
+	# acme_ca https://acme-staging-v02.api.letsencrypt.org/directory
+}
+
+{$SITE_DOMAIN} {
+	encode zstd gzip
+
+	header {
+		# A year, and deliberately without `includeSubDomains` or
+		# `preload`. Both are close to irreversible -- preload means
+		# asking browser vendors to remove you from a list that ships
+		# compiled into the browser -- and neither buys anything until
+		# there is a subdomain worth protecting. Add them later, on
+		# purpose.
+		Strict-Transport-Security "max-age=31536000"
+
+		# A merchant controls the text on these pages; it should never be
+		# able to control the type of a response.
+		X-Content-Type-Options "nosniff"
+
+		# Nobody should be framing a price comparison.
+		X-Frame-Options "SAMEORIGIN"
+
+		# Caddy's own advertisement, which is a free hint to anyone
+		# scanning for an unpatched version.
+		-Server
+	}
+
+	# Everywhere except the outbound redirect.
+	#
+	# /out/{id} answers with `Referrer-Policy: no-referrer`, set by the API
+	# on purpose: the shop at the other end must not be told which page
+	# sent the click. Setting a policy here for every path would overwrite
+	# that header with a weaker one and quietly undo it, which is the kind
+	# of bug that is invisible until an affiliate report looks wrong.
+	@notout not path /out/*
+	header @notout Referrer-Policy "strict-origin-when-cross-origin"
+
+	# No Content-Security-Policy. Next inlines its bootstrap script, so a
+	# useful policy needs per-request nonces threaded through the app, and
+	# a policy loose enough not to need them is a header that says nothing.
+	# Worth doing properly one day; not worth faking now.
+
+	# `reverse_proxy` sets X-Forwarded-For, -Proto and -Host itself, which
+	# is what makes TRUST_FORWARDED_FOR correct for the API -- and it is
+	# only correct because the API no longer has a public port of its own
+	# for someone to forge that header at directly.
+	reverse_proxy web:3000
+}
+
+# One canonical hostname. NEXT_PUBLIC_SITE_URL is baked into every canonical
+# tag, the sitemap and the JSON-LD, so the other spelling has to end up here
+# rather than serving a second copy of the site for a crawler to index.
+www.{$SITE_DOMAIN} {
+	redir https://{$SITE_DOMAIN}{uri} permanent
+}

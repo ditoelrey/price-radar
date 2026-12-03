@@ -1,0 +1,8 @@
+# `target/` is the previous build's output -- hundreds of megabytes of
+# class files and a fat jar, uploaded as build context so that the build
+# can overwrite them. The multi-stage Dockerfile compiles from source.
+target/
+.mvn/wrapper/maven-wrapper.jar
+*.log
+.idea/
+.vscode/

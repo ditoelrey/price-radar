@@ -1,5 +1,28 @@
 name: price-radar
 
+# ---------------------------------------------------------------------------
+# Everything this stack publishes is published on the loopback interface.
+#
+# `"5433:5432"` means `0.0.0.0:5433`, on every interface the host has. On a
+# laptop behind NAT that is invisible; on a VPS with a public IP it is the
+# internet, and Docker writes its own iptables chain that UFW does not
+# filter -- so a firewall that looks closed is not. Published as written
+# here, this stack would have offered the world a Postgres whose password
+# defaults to `mkagg_dev_only` and a Redis with no password at all, which is
+# the single most-scanned way into a Linux box there is.
+#
+# So `${BIND_ADDR:-127.0.0.1}` in front of every one of them. The default is
+# the safe one, and it still leaves every port reachable from the host
+# itself: `psql -p 5433`, `curl :8080`, the pytest suite's
+# `localhost:5433/mkagg_test`, all unchanged. Caddy is the only service that
+# binds the public interface, because being reached is its whole job.
+#
+# Set BIND_ADDR=0.0.0.0 only on a machine where you have decided, on
+# purpose, that something outside should reach these directly.
+#
+# First boot and the command that runs all of it: ops/DEPLOY.md.
+# ---------------------------------------------------------------------------
+
 services:
   postgres:
     image: postgres:16.4-alpine
@@ -12,7 +35,7 @@ services:
       # inheriting whatever the host locale happens to be.
       POSTGRES_INITDB_ARGS: "--encoding=UTF8 --locale=C.UTF-8"
     ports:
-      - "${POSTGRES_PORT:-5433}:5432"   # 5433 to avoid clashing with a local PG
+      - "${BIND_ADDR:-127.0.0.1}:${POSTGRES_PORT:-5433}:5432"   # 5433 to avoid clashing with a local PG
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -99,7 +122,7 @@ services:
       # object store behind a CDN in production.
       - ./media:/srv/media:ro
     ports:
-      - "${API_PORT:-8080}:8080"
+      - "${BIND_ADDR:-127.0.0.1}:${API_PORT:-8080}:8080"
     restart: unless-stopped
     # This limit is the only thing bounding the JVM.
     #
@@ -151,7 +174,7 @@ services:
       - --maxmemory-policy
       - noeviction
     ports:
-      - "${REDIS_PORT:-6380}:6379"
+      - "${BIND_ADDR:-127.0.0.1}:${REDIS_PORT:-6380}:6379"
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 3s
@@ -277,13 +300,66 @@ services:
       REVALIDATE_SECRET: ${REVALIDATE_SECRET:-}
       CATALOG_MAX_AGE: ${CATALOG_MAX_AGE:-3600}
     ports:
-      - "${WEB_PORT:-3000}:3000"
+      - "${BIND_ADDR:-127.0.0.1}:${WEB_PORT:-3000}:3000"
     restart: unless-stopped
     # Node rendering a page of prices, measured at 55 MB resident. The
     # limit is for the renderer that goes wrong, not the one that works.
     mem_limit: ${WEB_MEM_LIMIT:-512m}
     cpus: ${WEB_CPUS:-1.0}
 
+  # The only thing on this box the internet talks to.
+  #
+  # Behind a profile so that `docker compose up -d` on a laptop does not
+  # try to bind 80 and 443 and go asking Let's Encrypt for a certificate
+  # for a domain it cannot prove it owns. On the server it is not optional
+  # -- see ops/DEPLOY.md, which runs every profile in one command rather
+  # than leaving anyone to remember two.
+  #
+  # It fronts `web` and nothing else. The API is not published to it: the
+  # storefront proxies /out and /media through its own rewrites, which is
+  # what keeps an outbound click same-origin, and the API has no route a
+  # browser should reach any other way.
+  caddy:
+    image: caddy:2.8-alpine
+    container_name: price-radar-caddy
+    profiles: ["proxy"]
+    depends_on:
+      web:
+        condition: service_healthy
+    environment:
+      # The apex only. The Caddyfile derives the www host from it and
+      # redirects that to here, so the canonical URL in
+      # NEXT_PUBLIC_SITE_URL has exactly one spelling.
+      SITE_DOMAIN: ${SITE_DOMAIN:-localhost}
+      # Let's Encrypt emails this address before a certificate expires and
+      # if issuance starts failing. Blank works -- ACME accounts without
+      # one are allowed -- and means the first warning you get is the
+      # outage.
+      ACME_EMAIL: ${ACME_EMAIL:-}
+    ports:
+      # Deliberately not BIND_ADDR. This is the public interface, and
+      # 80 is not optional: ACME's HTTP-01 challenge needs it, and it is
+      # what redirects http:// visitors to https://.
+      - "80:80"
+      - "443:443"
+      # HTTP/3. Harmless if the VPS firewall drops UDP -- browsers fall
+      # back to TCP and nothing notices.
+      - "443:443/udp"
+    volumes:
+      - ./ops/Caddyfile:/etc/caddy/Caddyfile:ro
+      # Certificates and the ACME account key. Losing this volume means
+      # re-issuing on next boot, and Let's Encrypt rate-limits that to
+      # five per week per hostname -- enough to turn a bad afternoon of
+      # `docker compose down -v` into a weekend of downtime.
+      - caddy-data:/data
+      - caddy-config:/config
+    restart: unless-stopped
+    # It terminates TLS and copies bytes. 256 MB is already generous.
+    mem_limit: ${CADDY_MEM_LIMIT:-256m}
+    cpus: ${CADDY_CPUS:-0.5}
+
 volumes:
   pgdata:
   maven-cache:
+  caddy-data:
+  caddy-config:
