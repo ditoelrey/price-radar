@@ -12,6 +12,23 @@ spring:
       # The redirect path must never queue behind a slow listing query.
       connection-timeout: 2000
       pool-name: price-radar-pool
+      # A ceiling on how long one statement can run.
+      #
+      # Postgres defaults to no limit, which means a query whose client
+      # has already given up runs to completion regardless. On
+      # 2026-12-03 a crawler left four facet queries executing against
+      # connections nobody was reading from any more, and the box never
+      # came back under 200% CPU. Nothing shed the load because
+      # disconnecting is not cancelling.
+      #
+      # 15s is far above any query this app should run -- the facets are
+      # about 2.4s on the largest vertical -- and far below the point
+      # where a reader is still waiting.
+      #
+      # Deliberately here and not `ALTER ROLE mkagg`: the ingest shares
+      # that role, and the nightly sweep's bulk refreshes take minutes.
+      # A role-wide cap would kill the crawl to protect the storefront.
+      connection-init-sql: "SET statement_timeout = '15s'"
 
   # Java 21 virtual threads. The serving layer is almost entirely waiting on
   # Postgres, so this removes the thread-pool ceiling without any reactive

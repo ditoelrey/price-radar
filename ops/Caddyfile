@@ -127,6 +127,30 @@
 	@public_assets path /images/* /logos/*
 	header @public_assets >Cache-Control "public, max-age=2592000"
 
+	# A crawler walked the size filters until the site fell over.
+	#
+	# ClaudeBot (216.73.216.63, +claudebot@anthropic.com) spent the
+	# afternoon of 2026-12-03 on /products?sizeEu=..., about a request a
+	# second, every URL a distinct comma-separated combination of sizes.
+	# Each one is a cache miss, each miss fans out to seven facet queries,
+	# and the box never caught up: Postgres at 200% CPU, every listing
+	# page timing out.
+	#
+	# robots.txt now disallows those parameters and that is the real fix,
+	# but a crawler re-reads robots.txt on its own schedule -- hours, not
+	# minutes -- so this is here to end the flood now. /robots.txt is
+	# deliberately still served to it, because that is how it learns.
+	#
+	# 429 rather than 403: it is the honest status, it is what a well
+	# behaved crawler backs off on, and it does not read as a permanent
+	# ban. Delete this block once the log shows it obeying robots.txt.
+	@crawl_abuse {
+		remote_ip 216.73.216.63
+		not path /robots.txt
+	}
+	header @crawl_abuse Retry-After "3600"
+	respond @crawl_abuse "Too many requests. See /robots.txt" 429
+
 	# `reverse_proxy` sets X-Forwarded-For, -Proto and -Host itself, which
 	# is what makes TRUST_FORWARDED_FOR correct for the API -- and it is
 	# only correct because the API no longer has a public port of its own
