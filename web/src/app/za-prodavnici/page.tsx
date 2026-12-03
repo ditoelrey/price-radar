@@ -241,7 +241,7 @@ export default function ForMerchantsPage() {
             </div>
 
             <Photo
-              src="/images/pages/merchants-brands.jpg"
+              src="/images/pages/merchants-brands.webp"
               alt="Излози на спортски брендови во трговски центар"
               priority
             />
@@ -327,8 +327,9 @@ export default function ForMerchantsPage() {
                 heading still comes first on one column. */}
             <div className="order-2 lg:order-1">
               <Photo
-                src="/images/pages/merchants-analytics.jpg"
+                src="/images/pages/merchants-analytics.webp"
                 alt="Лаптоп со графикони за посетеност на веб-страница"
+                eager
               />
             </div>
 
@@ -445,11 +446,28 @@ function Photo({
   alt,
   position = "object-center",
   priority = false,
+  eager = false,
 }: {
   src: string;
   alt: string;
   position?: string;
+  /** Above the fold: preload it and fetch it at high priority. */
   priority?: boolean;
+  /**
+   * Below the fold, but fetched with the page instead of on scroll.
+   *
+   * Deliberately not `priority`, though not for the reason you might
+   * expect: Next emits `<link rel="preload" as="image">` for this one
+   * either way -- verified in the built HTML, both attributes produce
+   * the same preload. What `priority` adds on top is
+   * `fetchPriority="high"`, which would rank a photograph the reader has
+   * not scrolled to level with the banner they are looking at.
+   *
+   * So `eager` buys the thing that actually mattered -- no wait on the
+   * intersection observer, which is what made these paint halfway down
+   * the page -- without the part that would compete with the banner.
+   */
+  eager?: boolean;
 }) {
   return (
     <div className="relative aspect-[4/3] overflow-hidden rounded-2xl shadow-sm">
@@ -458,6 +476,7 @@ function Photo({
         alt={alt}
         fill
         priority={priority}
+        loading={!priority && eager ? "eager" : undefined}
         sizes="(min-width: 1024px) 45vw, 100vw"
         className={`object-cover ${position}`}
       />

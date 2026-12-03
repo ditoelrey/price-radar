@@ -86,7 +86,7 @@ export function PageBanner({
 
       <div className="relative h-[170px] w-full overflow-hidden sm:h-[210px] md:h-[250px]">
         <Image
-          src="/images/pages/banner.jpg"
+          src="/images/pages/banner.webp"
           alt=""
           fill
           // Above the fold on every page that uses this, and the only
