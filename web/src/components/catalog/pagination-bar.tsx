@@ -95,6 +95,7 @@ function Step({
   return (
     <FilterLink
       href={href(to - 1)}
+      scroll
       aria-label={label}
       className={cn(STEP, "hover:border-primary/40 hover:text-primary")}
     >
@@ -114,6 +115,11 @@ function Step({
  * the kind, category, gender, brand, size, sort and query already in the
  * URL -- the same `listingHref` the rest of the storefront builds links
  * with.
+ *
+ * Every link here passes `scroll`, which the filter controls sharing this
+ * component deliberately do not. Changing page is arriving somewhere new,
+ * and the click happens at the bottom of the screen by definition -- so
+ * without it the shopper lands on page 2 at page 2's footer.
  */
 export function PaginationBar({
   page,
@@ -229,6 +235,7 @@ export function PaginationBar({
           <FilterLink
             key={entry}
             href={href(entry - 1)}
+            scroll
             aria-label={`Страница ${entry}`}
             className={cn(
               STEP,

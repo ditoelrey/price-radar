@@ -55,7 +55,7 @@ export type OptimisticPick = {
 type Transition = {
   pending: boolean;
   pick: OptimisticPick | null;
-  navigate: (href: string, pick?: OptimisticPick) => void;
+  navigate: (href: string, pick?: OptimisticPick, scroll?: boolean) => void;
 };
 
 const FilterTransitionContext = createContext<Transition | null>(null);
@@ -78,13 +78,19 @@ export function FilterTransitionProvider({
   );
 
   const navigate = useCallback(
-    (href: string, next?: OptimisticPick) => {
-      // `scroll: false` throughout: ticking a box on a listing is not
-      // arriving at a new page, and being thrown to the top each time makes
-      // the sidebar unusable.
+    (href: string, next?: OptimisticPick, scroll = false) => {
+      // Staying put is the default, and it is right for a filter: ticking
+      // a box on a listing is not arriving at a new page, and being thrown
+      // to the top on every tick makes the sidebar unusable.
+      //
+      // It was wrong for pagination, which uses these same links. Clicking
+      // "2" at the foot of page 1 left the shopper at the foot of page 2,
+      // looking at the last four products of a page they had not read a
+      // word of -- the bar they had just clicked being the only thing on
+      // screen that had changed. So pagination passes `scroll`.
       startTransition(() => {
         if (next) setPick(next);
-        router.push(href, { scroll: false });
+        router.push(href, { scroll });
       });
     },
     [router, setPick],
@@ -144,6 +150,7 @@ export function FilterLink({
   className,
   onNavigate,
   pick,
+  scroll = false,
   ...rest
 }: {
   href: string;
@@ -153,7 +160,17 @@ export function FilterLink({
   onNavigate?: () => void;
   /** What this click does to its own box, shown before the server answers. */
   pick?: OptimisticPick;
-} & Omit<React.ComponentProps<typeof Link>, "href" | "onClick">) {
+  /**
+   * Go back to the top after navigating. Off for filters, on for pages.
+   *
+   * It has to be set in both places below. `transition.navigate` is what
+   * runs for a plain left click, and the `scroll` prop on the `Link` is
+   * what runs when there is no provider above this and Next does the
+   * navigating itself -- the two paths are independent, and setting only
+   * one leaves the behaviour depending on where the link was rendered.
+   */
+  scroll?: boolean;
+} & Omit<React.ComponentProps<typeof Link>, "href" | "onClick" | "scroll">) {
   const transition = useFilterTransition();
 
   const onClick = (event: MouseEvent<HTMLAnchorElement>) => {
@@ -171,12 +188,12 @@ export function FilterLink({
       return;
     }
     event.preventDefault();
-    transition.navigate(href, pick);
+    transition.navigate(href, pick, scroll);
     onNavigate?.();
   };
 
   return (
-    <Link href={href} scroll={false} onClick={onClick} className={className} {...rest}>
+    <Link href={href} scroll={scroll} onClick={onClick} className={className} {...rest}>
       {children}
     </Link>
   );
