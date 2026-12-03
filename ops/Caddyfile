@@ -9,7 +9,6 @@
 #
 # Mounted read-only. Changing it is `docker compose --profile proxy restart
 # caddy`, or `caddy reload` inside the container for no dropped connections.
-
 {
 	# Let's Encrypt warns this address before a certificate expires and when
 	# issuance starts failing. Unset is allowed and means the first notice
@@ -22,6 +21,32 @@
 	# the real one, and that limit is how a misconfigured first attempt
 	# turns into a week of waiting.
 	# acme_ca https://acme-staging-v02.api.letsencrypt.org/directory
+
+	servers {
+		# HTTP/3 off, on measurement rather than principle.
+		#
+		# Caddy enables h3 by default and advertises it with
+		# `Alt-Svc: h3=":443"; ma=2592000`, so a browser pins QUIC for
+		# thirty days after its first visit. Measured from a Macedonian
+		# consumer line on 2026-12-03, same 1.92 MB file, same minute:
+		#
+		#     h3   1.2 - 2.1 Mbit/s   (three runs, browser)
+		#     TCP  3 - 24 Mbit/s      (five runs, curl)
+		#
+		# The same client pulled 44 Mbit/s from Cloudflare's edge, so it
+		# is not the line. The server side is not the cause either: no
+		# quic-go buffer warning in the log, net.core.rmem_max already
+		# 64 MB, zero drops on eth0. Something between the two shapes or
+		# mishandles UDP, which is common enough on consumer ISPs and
+		# not something this end can fix.
+		#
+		# h2 keeps multiplexing, which is what actually matters for a
+		# grid of two dozen product photos. The cost of being wrong here
+		# is small and the measurement is one network -- revisit it when
+		# Cloudflare fronts the site, since then the h3 leg is browser
+		# to Cloudflare and this setting stops applying to it.
+		protocols h1 h2
+	}
 }
 
 {$SITE_DOMAIN} {
@@ -62,6 +87,28 @@
 	# useful policy needs per-request nonces threaded through the app, and
 	# a policy loose enough not to need them is a header that says nothing.
 	# Worth doing properly one day; not worth faking now.
+
+	# Next serves everything in public/ with `Cache-Control: public,
+	# max-age=0`, so a returning shopper revalidates every one of them on
+	# every page view: a 304 and a round trip before the pixel can paint.
+	# The logos are the expensive ones -- four or five on every product
+	# page, on a path that is hit constantly -- and the About page images
+	# are 161-327 KB each.
+	#
+	# Thirty days, public, and deliberately NOT `immutable`. These URLs are
+	# spelled by hand and never change spelling, so `immutable` would mean
+	# a replaced banner reaching returning visitors in up to a year with no
+	# way to force it. To change one of these images, change its filename;
+	# that is the cache-bust, and it is the whole reason this is thirty
+	# days rather than a year.
+	#
+	# /_next/static/* is already immutable and correct -- Next hashes those
+	# itself. The right long-term answer for these is to import them in the
+	# app so they get hashed too and land under /_next/static. That needs a
+	# rebuild, so it is a Phase 2 job, not a thing to do the night of the
+	# first crawl.
+	@public_assets path /images/* /logos/*
+	header @public_assets >Cache-Control "public, max-age=2592000"
 
 	# `reverse_proxy` sets X-Forwarded-For, -Proto and -Host itself, which
 	# is what makes TRUST_FORWARDED_FOR correct for the API -- and it is
