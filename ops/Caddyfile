@@ -71,6 +71,23 @@
 		# Caddy's own advertisement, which is a free hint to anyone
 		# scanning for an unpatched version.
 		-Server
+
+		# Tell browsers to forget the HTTP/3 they were told about.
+		#
+		# Turning h3 off stops Caddy advertising it, but it does not reach
+		# the browsers that already cached `Alt-Svc: h3=":443"; ma=2592000`
+		# -- thirty days of them. Those clients open a QUIC connection to a
+		# port with nothing on it, wait for it to fail, and only then fall
+		# back to TCP. Measured here: 5823 ms for the first request against
+		# 410-539 ms once the browser had given up on h3.
+		#
+		# `clear` is RFC 7838's way of saying the origin has no alternative
+		# services, which invalidates the cached entry on the next response
+		# instead of in thirty days.
+		#
+		# Safe to delete a month after 2026-12-03 -- by then no cached entry
+		# from before the change can still be alive. Harmless if it stays.
+		Alt-Svc "clear"
 	}
 
 	# Everywhere except the outbound redirect.
