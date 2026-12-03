@@ -16,7 +16,7 @@ htmlcov/
 !.env.example
 
 # Raw fetch archive (object storage in production, never git)
-raw_snapshots/
+/raw_snapshots/
 
 # Editors / OS
 .idea/
@@ -35,10 +35,13 @@ api/target/
 web/.next/
 web/node_modules/
 web/out/
-media/
+# Anchored. Unanchored, this matched every directory named `media`,
+# including the api's own media package -- see the commit that added
+# this line.
+/media/
 
 # AI & Logs
 .claude/
 *.log
 # Database dumps. Local only -- they carry the whole catalogue.
-backups/
+/backups/
