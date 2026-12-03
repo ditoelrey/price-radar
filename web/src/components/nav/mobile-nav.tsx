@@ -77,9 +77,14 @@ function Toggle({
 
 export function MobileNav() {
   const [open, setOpen] = useState(false);
-  // Footwear starts expanded: it is the only vertical with anything in it,
-  // and opening the menu to a list of one collapsed row helps nobody.
-  const [openKind, setOpenKind] = useState<string | null>("footwear");
+  // Every vertical starts collapsed.
+  //
+  // Footwear used to start expanded, on the reasoning that it was the only
+  // one with anything in it -- true when it was written, and not true now
+  // that Облека, Опрема and Парфеми are all stocked. Opening the menu into
+  // a pre-expanded Обувки pushes the other three verticals below the fold
+  // and reads as though it were the only one there.
+  const [openKind, setOpenKind] = useState<string | null>(null);
   const [openGender, setOpenGender] = useState<string | null>(null);
 
   const close = () => setOpen(false);

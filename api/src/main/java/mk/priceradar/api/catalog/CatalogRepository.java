@@ -1135,15 +1135,36 @@ public class CatalogRepository {
                   .append("CAST(:bandLo").append(i).append(" AS bigint), ")
                   .append("CAST(:bandHi").append(i).append(" AS bigint))");
         }
-        return "SELECT pb.id AS value, pb.id AS label,\n"
-                + "       count(DISTINCT p.id) AS product_count\n"
+        // The price per product is computed once, in a CTE, and the
+        // bands are applied to the result.
+        //
+        // It used to be a single statement: LATERAL for the price and
+        // CROSS JOIN for the five bands, both in the same FROM. That
+        // reads well and it is a factor of five of wasted work, because
+        // the planner may evaluate the lateral after the cross join --
+        // and when a size is selected that lateral is a correlated
+        // subquery over merchant_offer and offer_variant, per product.
+        // Five bands, so five times per product, each time to arrive at
+        // the same number.
+        //
+        // Measured against the production catalogue, footwear, 11 202
+        // products: 6367 ms as one statement, 2420 ms this way, with
+        // identical counts.
+        //
+        // MATERIALIZED is load-bearing. Without it Postgres is entitled
+        // to inline the CTE back into the cross join, and this silently
+        // becomes the query it replaced.
+        return "WITH priced AS MATERIALIZED (\n"
+                + "SELECT p.id AS pid, " + priceExpr(axis) + " AS px\n"
                 + FACET_FROM
-                + "  JOIN LATERAL (SELECT " + priceExpr(axis)
-                + " AS px) AS pr ON TRUE\n"
-                + "  CROSS JOIN (VALUES " + values + ") AS pb(id, lo, hi)\n"
                 + facetWhere(Facet.PRICE, axis)
-                + "   AND pr.px >= pb.lo\n"
-                + "   AND (pb.hi < 0 OR pr.px < pb.hi)\n"
+                + ")\n"
+                + "SELECT pb.id AS value, pb.id AS label,\n"
+                + "       count(DISTINCT priced.pid) AS product_count\n"
+                + "  FROM priced\n"
+                + "  CROSS JOIN (VALUES " + values + ") AS pb(id, lo, hi)\n"
+                + " WHERE priced.px >= pb.lo\n"
+                + "   AND (pb.hi < 0 OR priced.px < pb.hi)\n"
                 + " GROUP BY pb.id, pb.lo\n"
                 + " ORDER BY pb.lo\n";
     }
