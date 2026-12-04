@@ -1,4 +1,9 @@
-import { AlertCircle, Check, CircleSlash } from "lucide-react";
+import {
+  AlertCircle,
+  ArrowUpRight,
+  Check,
+  CircleSlash,
+} from "lucide-react";
 
 import type { Offer, OfferVariant } from "@/lib/api";
 import {
@@ -78,6 +83,11 @@ export function OfferRow({
   // Whether this row has a wordmark to show, which decides what the
   // phone layout puts in the header: the logo, or the name.
   const showsLogo = hasMerchantLogo(offer.merchantSlug);
+  // Elixir ships a monogram where the other seven ship wordmarks: the
+  // file is 417x414, against 4:1 for Sport-M and 3:1 for Buzz. A lone
+  // „e" identifies nothing, so this is the one shop whose name stays on
+  // the phone layout -- see the header below.
+  const isMonogram = offer.merchantSlug === "eelixir";
   // Split, because the pill prints the currency only above 640px.
   const listPrice = formatMoneyParts(variant.listPrice);
 
@@ -171,16 +181,43 @@ export function OfferRow({
               them. This row used to carry the logo and then the same
               shop's name beside it -- the widest pair of things on the
               row, saying one thing twice. Above 640px the logo has a
-              column of its own and the name stays where it was. */}
-          {showsLogo && (
-            <MerchantLogo
-              slug={offer.merchantSlug}
-              name={offer.merchantName}
-              className={cn(
-                "h-6 w-20 sm:hidden",
-                soldOut && "opacity-60 grayscale",
-              )}
-            />
+              column of its own and the name stays where it was.
+
+              Elixir is the exception, because a wordmark and a monogram
+              are not the same thing standing in for a name. „SPORT M"
+              reads as the shop; a lone „e" is a shape. So Elixir keeps
+              its name on a phone and wears the monogram after it, the
+              way the brand sets it -- and the two are one flex item, so
+              they wrap together or not at all.
+
+              size-6 rather than the w-20 box the wordmarks get: the file
+              is square, and in an 80px box `object-contain` would render
+              24px of monogram with 28px of air either side. The gap is
+              the row gap rather than nothing: set flush, the monogram
+              read as a letter of the word instead of a mark beside it. */}
+          {isMonogram ? (
+            <span className="inline-flex items-center gap-1.5 font-semibold sm:hidden">
+              {offer.merchantName}
+              <MerchantLogo
+                slug={offer.merchantSlug}
+                name={offer.merchantName}
+                className={cn(
+                  "size-6",
+                  soldOut && "opacity-60 grayscale",
+                )}
+              />
+            </span>
+          ) : (
+            showsLogo && (
+              <MerchantLogo
+                slug={offer.merchantSlug}
+                name={offer.merchantName}
+                className={cn(
+                  "h-6 w-20 sm:hidden",
+                  soldOut && "opacity-60 grayscale",
+                )}
+              />
+            )
           )}
           <span
             className={cn("font-semibold", showsLogo && "hidden sm:inline")}
@@ -352,6 +389,22 @@ export function OfferRow({
           variant={isBest ? "buy" : "outline"}
           className={cn(
             "w-auto shrink-0",
+            // A pill with an outbound arrow on a phone. The arrow is the
+            // part that earns its width: this link leaves the site for the
+            // shop, and nothing else on the row says so.
+            //
+            // gap-1 and a 14px glyph rather than the button base's gap-2
+            // and 16px. The size has to be set through the parent, because
+            // the base rule is `[&_svg]:size-4` -- a descendant selector,
+            // which beats a class on the svg itself.
+            "max-sm:gap-1 max-sm:rounded-full max-sm:[&_svg]:size-3.5",
+            // The quiet buttons read as washed out against a white card at
+            // phone size, where there is no hover to discover them with.
+            // Only the plain ones: `buy` has its own colour and the
+            // sold-out treatment below is deliberate.
+            !isBest &&
+              !soldOut &&
+              "max-sm:border-foreground/20 max-sm:bg-muted/30",
             // Smaller on a phone, and only on a phone. `size="lg"` is
             // h-11 px-8 text-sm, which is 160px of button on a 375px
             // line -- half the row for two words. h-9 px-3.5 text-xs
@@ -386,6 +439,9 @@ export function OfferRow({
             target="_blank"
           >
             {buyable ? "Види понуда" : "Види сепак"}
+            {/* Phone only. Above 640px the button sits in a column of
+                its own with room to read as a button already. */}
+            <ArrowUpRight className="sm:hidden" aria-hidden />
           </a>
         </Button>
       </div>
