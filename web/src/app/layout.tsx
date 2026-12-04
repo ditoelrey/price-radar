@@ -29,6 +29,31 @@ export const metadata: Metadata = {
   },
   description: SITE_DESCRIPTION,
   applicationName: BRAND_DOMAIN,
+  // Rasters as well as the SVG, because Google Search will not use the
+  // SVG. It looks for a square raster of at least 48px -- a multiple of
+  // 48 for preference -- and shows the default globe when it finds none,
+  // which is what the result for this site looked like.
+  //
+  // The SVG stays first and is still what a browser tab uses: it is one
+  // drawing at every size, and the PNGs are generated from that same file
+  // by tools/make-icons.mjs rather than drawn again.
+  icons: {
+    icon: [
+      { url: "/icon.svg", type: "image/svg+xml" },
+      { url: "/icons/icon-96.png", sizes: "96x96", type: "image/png" },
+      { url: "/icons/icon-192.png", sizes: "192x192", type: "image/png" },
+    ],
+    // Opaque white behind this one. iOS composites a touch icon onto the
+    // home screen without a backdrop of its own, so transparency there
+    // comes out as whatever wallpaper is underneath.
+    apple: [
+      {
+        url: "/icons/apple-icon-180.png",
+        sizes: "180x180",
+        type: "image/png",
+      },
+    ],
+  },
   // The site is Macedonian and so is everything in it except brand names.
   // Saying so once here is what lets a child route override only the part
   // that differs.
