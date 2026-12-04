@@ -10,7 +10,31 @@ import type { Money, StockState } from "@/lib/api";
  */
 export function formatMoney(money: Money | null | undefined): string {
   if (!money) return "—";
-  return `${groupDigits(money.amountMinor, money.minorUnit)} ${currencySymbol(money.currency)}`;
+  const { amount, currency } = formatMoneyParts(money);
+  return `${amount} ${currency}`;
+}
+
+/**
+ * The same money, split so a caller can leave the currency out.
+ *
+ * One caller needs this: the discount pill on a phone, where the row
+ * holds a price, the pill and the button inside 315px and „ден." is
+ * the 22 pixels that do not fit. Dropping it there is honest because
+ * the pill sits against the price, which carries the currency.
+ *
+ * Returning the parts rather than a flag keeps the decision at the
+ * call site, where the breakpoint is, instead of passing a boolean
+ * through a formatter that has no idea how wide anything is.
+ */
+export function formatMoneyParts(money: Money | null | undefined): {
+  amount: string;
+  currency: string;
+} {
+  if (!money) return { amount: "—", currency: "" };
+  return {
+    amount: groupDigits(money.amountMinor, money.minorUnit),
+    currency: currencySymbol(money.currency),
+  };
 }
 
 /**

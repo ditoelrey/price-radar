@@ -189,7 +189,12 @@ export function GroupBody({
             placeholder="Пронајди бренд"
             aria-label="Пронајди бренд"
             className={cn(
-              "h-9 w-full rounded-md border border-input bg-background pl-8 pr-2 text-sm",
+              // 16px on a phone. Mobile Safari zooms the viewport in on any
+              // focused field whose text is under 16px, and it does not zoom
+              // back out -- the shopper is left on a page they have to pinch
+              // to escape, having only tapped the search box. Desktop keeps
+              // the smaller size.
+              "h-9 w-full rounded-md border border-input bg-background pl-8 pr-2 text-base sm:text-sm",
               "placeholder:text-muted-foreground focus-visible:outline-none",
               "focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1",
             )}

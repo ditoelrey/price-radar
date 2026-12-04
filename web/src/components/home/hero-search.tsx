@@ -96,11 +96,16 @@ export function HeroSearch() {
             decorative, which makes it the right place to say the search is
             running: nothing moves, nothing is disabled, and the icon the
             shopper was looking at when they pressed the button is the icon
-            that answers them. */}
+            that answers them.
+
+            Gone below 640px, where decoration costs 32px of a line that
+            has to hold a 27-character placeholder. The running state is
+            not lost with it -- it moves into the submit button, which on
+            a phone is itself a magnifier. */}
         {pending ? (
-          <Loader2 className="pointer-events-none absolute left-4 top-1/2 size-5 -translate-y-1/2 animate-spin text-primary" />
+          <Loader2 className="pointer-events-none absolute left-4 top-1/2 hidden size-5 -translate-y-1/2 animate-spin text-primary sm:block" />
         ) : (
-          <Search className="pointer-events-none absolute left-4 top-1/2 size-5 -translate-y-1/2 text-muted-foreground" />
+          <Search className="pointer-events-none absolute left-4 top-1/2 hidden size-5 -translate-y-1/2 text-muted-foreground sm:block" />
         )}
         <input
           ref={field}
@@ -117,16 +122,39 @@ export function HeroSearch() {
             if (event.target.value === "") setPlaceholder(DEFAULT_PLACEHOLDER);
           }}
           className={cn(
-            "h-12 w-full rounded-full border border-input bg-background pl-12 pr-28 text-sm shadow-sm sm:h-14 sm:text-base",
+            // 16px on a phone. Mobile Safari zooms the viewport in on any
+            // focused field whose text is under 16px, and it does not zoom
+            // back out -- the shopper is left on a page they have to pinch
+            // to escape, having only tapped the search box. Desktop keeps
+            // the smaller size.
+            // pl-4 on a phone because nothing sits in that corner any
+            // more, and pr-14 to clear the 40px round button rather than
+            // the 112px the „Барај" pill needed. Together they give the
+            // placeholder 88px it did not have.
+            "h-12 w-full rounded-full border border-input bg-background pl-4 pr-14 text-base shadow-sm sm:h-14 sm:pl-12 sm:pr-28",
             "placeholder:text-muted-foreground focus-visible:outline-none",
             "focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1",
           )}
         />
+        {/* A 40px circle on a phone, the „Барај" pill above 640px. The
+            word costs about 70px of a 375px line and says what the icon
+            says; `aria-label` keeps the name identical either way, so
+            nothing changes for a screen reader at any width.
+
+            The flex centring is scoped to the phone as well. Above 640px
+            the label is still centred the way it always was, by the
+            button box itself, rather than by a rule added today. */}
         <button
           type="submit"
-          className="absolute right-1.5 top-1/2 h-9 -translate-y-1/2 rounded-full bg-primary px-5 text-sm font-semibold text-primary-foreground transition-opacity hover:opacity-90 sm:h-11"
+          aria-label="Барај"
+          className="absolute right-1.5 top-1/2 h-9 -translate-y-1/2 rounded-full bg-primary px-5 text-sm font-semibold text-primary-foreground transition-opacity hover:opacity-90 max-sm:inline-flex max-sm:size-10 max-sm:items-center max-sm:justify-center max-sm:px-0 sm:h-11"
         >
-          Барај
+          {pending ? (
+            <Loader2 className="size-5 animate-spin sm:hidden" aria-hidden />
+          ) : (
+            <Search className="size-5 sm:hidden" aria-hidden />
+          )}
+          <span className="max-sm:hidden">Барај</span>
         </button>
       </form>
 

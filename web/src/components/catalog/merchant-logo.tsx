@@ -45,6 +45,18 @@ const HAS_LOGO = new Set([
   "schatze",
 ]);
 
+/**
+ * Whether we hold a logo file for this merchant.
+ *
+ * Exported because a caller sometimes has to know before it renders.
+ * The offer row shows the wordmark or the shop's name on a phone and
+ * never both, and it cannot make that choice from the outside without
+ * this answer.
+ */
+export function hasMerchantLogo(slug: string): boolean {
+  return HAS_LOGO.has(slug);
+}
+
 export function MerchantLogo({
   slug,
   name,

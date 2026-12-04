@@ -54,7 +54,12 @@ function SearchField({
         aria-label="Пребарај производи"
         autoFocus={autoFocus}
         className={cn(
-          "h-10 w-full rounded-full border border-input bg-background pl-9 pr-4 text-sm",
+          // 16px on a phone. Mobile Safari zooms the viewport in on any
+          // focused field whose text is under 16px, and it does not zoom
+          // back out -- the shopper is left on a page they have to pinch
+          // to escape, having only tapped the search box. Desktop keeps
+          // the smaller size.
+          "h-10 w-full rounded-full border border-input bg-background pl-9 pr-4 text-base sm:text-sm",
           "placeholder:text-muted-foreground focus-visible:outline-none",
           "focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1",
         )}
