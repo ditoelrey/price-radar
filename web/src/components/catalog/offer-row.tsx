@@ -1,9 +1,4 @@
-import {
-  AlertCircle,
-  ArrowUpRight,
-  Check,
-  CircleSlash,
-} from "lucide-react";
+import { AlertCircle, Check, CircleSlash } from "lucide-react";
 
 import type { Offer, OfferVariant } from "@/lib/api";
 import {
@@ -389,15 +384,6 @@ export function OfferRow({
           variant={isBest ? "buy" : "outline"}
           className={cn(
             "w-auto shrink-0",
-            // A pill with an outbound arrow on a phone. The arrow is the
-            // part that earns its width: this link leaves the site for the
-            // shop, and nothing else on the row says so.
-            //
-            // gap-1 and a 14px glyph rather than the button base's gap-2
-            // and 16px. The size has to be set through the parent, because
-            // the base rule is `[&_svg]:size-4` -- a descendant selector,
-            // which beats a class on the svg itself.
-            "max-sm:gap-1 max-sm:rounded-full max-sm:[&_svg]:size-3.5",
             // The quiet buttons read as washed out against a white card at
             // phone size, where there is no hover to discover them with.
             // Only the plain ones: `buy` has its own colour and the
@@ -407,16 +393,29 @@ export function OfferRow({
               "max-sm:border-foreground/20 max-sm:bg-muted/30",
             // Smaller on a phone, and only on a phone. `size="lg"` is
             // h-11 px-8 text-sm, which is 160px of button on a 375px
-            // line -- half the row for two words. h-9 px-3.5 text-xs
-            // brings it to about 101px and leaves the price its space.
+            // line -- half the row for two words. px-2 and text-xs bring
+            // it to about 93px and leave the price its space.
+            //
+            // The height is no longer overridden at all. It was h-9, then
+            // h-10, and the lg size is h-11 -- which is the 44px minimum
+            // tap target and costs nothing here, because height is the one
+            // dimension this row is not fighting over. So the button is
+            // full height on a phone and only its padding and type are
+            // smaller.
+            //
             // px-2 rather than px-3.5: the catalogue has 6 099 five-digit
             // variants, and "39.992 ден." is 13px wider than a
-            // four-digit price -- enough to clip this row without them.
+            // four-digit price -- enough to push the discount pill onto a
+            // second row without them.
+            //
+            // The radius stays the base `rounded-md`. Made a pill it sat
+            // beside the discount pill as a second rounded capsule and
+            // read as a tag rather than as the thing to press.
             //
             // The height is overridden rather than the vertical padding,
             // because lg fixes h-11 and py alone would not move it by a
             // pixel. Everything above 640px is the lg size untouched.
-            "h-9 px-2 text-xs sm:h-11 sm:px-8 sm:text-sm",
+            "px-2 text-xs sm:px-8 sm:text-sm",
             // `outline` draws its own white box, which on a tinted row is
             // the brightest thing in it -- the opposite of what this row
             // is saying. Transparent instead, so the button sits in the
@@ -439,9 +438,6 @@ export function OfferRow({
             target="_blank"
           >
             {buyable ? "Види понуда" : "Види сепак"}
-            {/* Phone only. Above 640px the button sits in a column of
-                its own with room to read as a button already. */}
-            <ArrowUpRight className="sm:hidden" aria-hidden />
           </a>
         </Button>
       </div>
