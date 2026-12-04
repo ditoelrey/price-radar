@@ -20,6 +20,24 @@ MAX_JOBS="${MAX_JOBS:-20000}"
 MAX_REQUESTS="${MAX_REQUESTS:-4000}"
 RUN_ON_START="${RUN_ON_START:-0}"
 
+# How many due stock probes to run after the sweep.
+#
+# A sweep only revisits what a shop still lists, so an offer the shop
+# quietly withdrew is never looked at again: its price and stock freeze
+# at whatever they were, and the storefront goes on showing them. The
+# probe step asks those pages directly, and a 404 or 410 now takes the
+# offer out of stock -- and retires it once the listings have been
+# silent about it for a week too. See `apply_gone_probes`.
+#
+# 750 is bounded on purpose. Probes share the per-domain budget with
+# nothing else at this point in the night, so at CRAWL_RPS they cost a
+# couple of minutes across eight shops -- against the sweep's four
+# hours, it is noise. The oldest variants are tiered first, so a
+# backlog drains over a few nights rather than in one burst against
+# every shop at once.
+PROBE_LIMIT="${PROBE_LIMIT:-750}"
+PROBE_MAX_JOBS="${PROBE_MAX_JOBS:-1000}"
+
 # Off, and it stays off until a few unattended runs have been read by a
 # human. With it on, one interrupted sweep retires live offers -- the guard
 # in run_pipeline.py refuses the obvious cases, but "the guard did not
@@ -69,6 +87,24 @@ crawl() {
         sweep_shop "$shop" "$SCENT_VERTICALS" &
     done
     wait
+    # Before `derive`, and well before `revalidate`: this step changes
+    # stock and can retire offers, and the storefront should be told
+    # about the catalogue once, after it is settled, rather than cached
+    # in the state the sweep alone left it in.
+    #
+    # Never fatal. A probe run that fails has told us nothing about any
+    # product, and the sweep that just succeeded is still worth
+    # publishing. 75 is the advisory lock -- another probe or a `serve`
+    # loop already holds it -- which is information, not a fault.
+    log "probing $PROBE_LIMIT due offers (rps=$CRAWL_RPS)"
+    python -X utf8 /app/scripts/run_pipeline.py probe \
+        --limit "$PROBE_LIMIT" --rps "$CRAWL_RPS" \
+        --max-jobs "$PROBE_MAX_JOBS"
+    probe_status=$?
+    [ "$probe_status" = "0" ] \
+        || { [ "$probe_status" = "75" ] \
+             && log "probe: skipped, already running" \
+             || log "probe FAILED (exit $probe_status)"; }
     # The derive pass reads the facets the sweep recorded and settles each
     # product's category and gender. It is cheap, touches no network, and
     # the catalogue is wrong without it.

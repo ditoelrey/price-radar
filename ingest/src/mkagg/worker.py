@@ -22,6 +22,7 @@ or newly redesigned costs its own jobs and nothing else.
 """
 from __future__ import annotations
 
+import datetime
 import functools
 import logging
 import time
@@ -35,7 +36,7 @@ from .fetch.http import FetchResult, fetch_patiently
 from .fetch.queue import FetchJob
 from .fetch.ratelimit import BreakerWait, Priority
 from .fetch.scheduler import mark_checked, record_observation
-from .load import ingest, run_kind_for
+from .load import DelistCandidate, apply_delistings, ingest, run_kind_for
 from .models import RawOffer, RawVariant
 from .taxonomy import FRAGRANCE_SLUGS, PARENT_SLUGS
 
@@ -78,6 +79,12 @@ class WorkerReport:
     probes_applied: int = 0
     probes_changed: int = 0
     probes_rejected: int = 0
+    #: Probes the shop answered 404 or 410.
+    probes_gone: int = 0
+    #: Variants those probes took out of stock.
+    probes_sold_out: int = 0
+    #: Offers retired because the listings had stopped showing them too.
+    offers_retired: int = 0
     offers_parsed: int = 0
     breaker_waits: int = 0
     breaker_wait_s: float = 0.0
@@ -293,6 +300,89 @@ def parse_result(fetcher, result: FetchResult, merchant: dict, *,
 #: Sport Vision family answers a removed product with 404, while megasport,
 #: sizeer and sport-m answer 200 with an empty size run.
 GONE_STATUSES = frozenset({404, 410})
+
+#: How long the listings must have gone without mentioning an offer before
+#: a 404 on its own page may retire it.
+#:
+#: Retirement wants two independent observations, which is the rule
+#: `confirm_delist_candidates` already follows: it is only ever called on
+#: offers a sweep failed to find, and *then* asks the page. A probe has only
+#: the page, so the second observation is read from `last_seen_at` instead --
+#: the sweep walks every shop nightly, so an offer still on sale is seen
+#: within hours, and one nothing has linked for a week is not being hidden,
+#: it is withdrawn.
+#:
+#: Seven days rather than two because the cost is asymmetric. Waiting leaves
+#: a sold-out marker on a dead offer, which is already honest; retiring early
+#: is close to irreversible, since `enqueue_due` only probes active offers
+#: and no sweep walks a page nothing links to.
+GONE_UNSEEN_AFTER = datetime.timedelta(days=7)
+
+
+def apply_gone_probes(conn, offer_ids, *,
+                      unseen_after: datetime.timedelta = GONE_UNSEEN_AFTER
+                      ) -> tuple[int, int]:
+    """Act on probes the shop answered with 404 or 410.
+
+    Two steps, and the separation is the point.
+
+    **Always: stop claiming stock.** The page we hold for this offer is gone
+    now. That is not yet proof the product was withdrawn -- a WAF answering
+    404 instead of 403 looks identical -- but it is enough to stop asserting
+    availability, and sold-out is the harmless direction to be wrong in: the
+    worst case is a shopper not clicking something they could have bought.
+
+    `last_checked_at` moves with it, and only with it. A gone probe that
+    moved the timestamp alone -- which is what `mark_checked` does, since a
+    404 is not `ok` -- would republish the offer as freshly verified while
+    leaving `in_stock` true, and the storefront's freshness guards would wave
+    a withdrawn product through as a deal checked this morning. Stamping the
+    time is honest only alongside the answer that came with it.
+
+    **Sometimes: retire.** Only where the listings stopped mentioning the
+    offer `unseen_after` ago as well. See `GONE_UNSEEN_AFTER`.
+
+    The price is left alone throughout. Nothing here observed a price, and a
+    sold-out offer keeps its last one so the page can still say what it cost.
+
+    Returns (variants marked out of stock, offers retired).
+    """
+    ids = sorted({int(offer_id) for offer_id in offer_ids})
+    if not ids:
+        return 0, 0
+    sold_out = """
+        UPDATE offer_variant
+           SET in_stock = false, last_checked_at = now()
+         WHERE offer_id = ANY(%s)
+           AND in_stock IS DISTINCT FROM false
+    """
+    touch = """
+        UPDATE offer_variant SET last_checked_at = now()
+         WHERE offer_id = ANY(%s)
+    """
+    withdrawn_sql = """
+        SELECT id FROM merchant_offer
+         WHERE id = ANY(%s) AND status = 'active'
+           AND last_seen_at < now() - %s
+    """
+    with conn.cursor() as cur:
+        cur.execute(sold_out, (ids,))
+        out_of_stock = cur.rowcount
+        # The ones already sold out get their timestamp moved too, so a
+        # repeatedly-404ing offer does not sit at the head of the due queue
+        # for ever.
+        cur.execute(touch, (ids,))
+        cur.execute(withdrawn_sql, (ids, unseen_after))
+        withdrawn = [row[0] for row in cur.fetchall()]
+    retired = 0
+    if withdrawn:
+        # `apply_delistings` reads only `offer_id`; the rest of a candidate
+        # is the sweep's context, and a probe has none.
+        retired = apply_delistings(conn, [
+            DelistCandidate(offer_id=offer_id, merchant_sku="",
+                            product_url=None, product_id=None)
+            for offer_id in withdrawn])
+    return out_of_stock, retired
 
 
 def confirm_delist_candidates(fetcher, merchant: dict, candidates, *,
@@ -526,6 +616,8 @@ def run_once(conn, fetcher, queue, *, max_jobs: int = 500,
     requests: dict[str, int] = defaultdict(int)
     errors: dict[str, int] = defaultdict(int)
     unanswered: list[int] = []
+    #: Offers whose own page answered 404 or 410 during a probe.
+    gone_offers: list[int] = []
 
     while report.jobs_processed < max_jobs:
         job = queue.pop()
@@ -568,6 +660,16 @@ def run_once(conn, fetcher, queue, *, max_jobs: int = 500,
         if not result.ok:
             report.http_errors += 1
             errors[job.merchant_slug] += 1
+            # A probe answered 404 or 410 is the one failure that is
+            # evidence about the product rather than about the shop.
+            # Everything else here -- a timeout, a 5xx, a WAF -- says
+            # only that the shop was unreachable, and is handled below
+            # by moving the clock and nothing else.
+            if (job.kind == "stock_probe" and job.offer_id
+                    and result.status in GONE_STATUSES):
+                report.probes_gone += 1
+                gone_offers.append(job.offer_id)
+                continue
             if job.offer_variant_id:
                 unanswered.append(job.offer_variant_id)
             continue
@@ -646,6 +748,12 @@ def run_once(conn, fetcher, queue, *, max_jobs: int = 500,
     # the price.
     report.breaker_waits = waiter.waits
     report.breaker_wait_s = waiter.spent_s
+
+    if gone_offers:
+        out_of_stock, retired = apply_gone_probes(conn, gone_offers)
+        report.probes_sold_out += out_of_stock
+        report.offers_retired += retired
+        conn.commit()
 
     if unanswered:
         mark_checked(conn, unanswered)

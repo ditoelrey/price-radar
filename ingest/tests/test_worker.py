@@ -397,6 +397,145 @@ class TestWorkerWithDatabase:
             cur.execute("SELECT count(*) FROM price_point")
             assert cur.fetchone()[0] == before
 
+    def _probe_fixture(self, conn, fetcher):
+        """One sport-m offer in the database, and the probe job for it."""
+        from mkagg.load import ingest
+
+        offers = parse_result(
+            fetcher,
+            fetcher.fetch(FetchJob(
+                merchant_slug="sportm",
+                url="https://www.sport-m.com.mk/ProductCatalog/"
+                    "ProductDetails?ProductID=M20325")),
+            MERCHANTS["sportm"])
+        ingest(conn, "sportm", offers, requests=1)
+        with conn.cursor() as cur:
+            cur.execute("SELECT id FROM merchant_offer")
+            offer_id = cur.fetchone()[0]
+        return offer_id
+
+    def _probe_job(self, offer_id, variant_id=None):
+        return FetchJob(
+            merchant_slug="sportm",
+            url="https://www.sport-m.com.mk/ProductCatalog/GetVelicini/",
+            kind="stock_probe", method="POST", body=b"ProductID=M20325",
+            offer_id=offer_id, offer_variant_id=variant_id)
+
+    def test_gone_probe_marks_the_offer_out_of_stock(self, conn):
+        """404 is positive evidence about availability, now.
+
+        The page the shop gave us for this offer is gone. That is not yet
+        proof the product was withdrawn -- a WAF answering 404 looks the
+        same -- but it is enough to stop claiming the thing is in stock,
+        and claiming sold-out when it is not is the harmless direction.
+        """
+        sizes = load_bytes("sportm_getvelicini_M20325.json")
+        page = load_bytes("sportm_stansmith.html")
+        fetcher = make_fetcher({"ProductDetails": (200, HTML, page),
+                                "GetVelicini": (200, JSON, sizes)})
+        offer_id = self._probe_fixture(conn, fetcher)
+
+        with conn.cursor() as cur:
+            # Seen in a listing walk this morning, so only one of the two
+            # observations retirement needs is present.
+            cur.execute("UPDATE merchant_offer SET last_seen_at = now()"
+                        " WHERE id = %s", (offer_id,))
+            cur.execute("SELECT count(*) FROM offer_variant"
+                        " WHERE offer_id = %s AND in_stock", (offer_id,))
+            in_stock_before = cur.fetchone()[0]
+        assert in_stock_before > 0, "fixture should start in stock"
+
+        gone = make_fetcher({"GetVelicini": (404, HTML, b"not found")})
+        queue = MemoryFetchQueue()
+        queue.push(self._probe_job(offer_id))
+        run_once(conn, gone, queue)
+
+        with conn.cursor() as cur:
+            cur.execute("SELECT count(*) FROM offer_variant"
+                        " WHERE offer_id = %s AND in_stock", (offer_id,))
+            assert cur.fetchone()[0] == 0, "a gone page left stock asserted"
+            cur.execute("SELECT status FROM merchant_offer WHERE id = %s",
+                        (offer_id,))
+            assert cur.fetchone()[0] == "active", (
+                "one 404 against a listing that still shows the product is "
+                "not enough to retire it")
+
+    def test_gone_probe_retires_an_offer_the_sweep_stopped_seeing(self, conn):
+        """404 *and* absent from the listings: the two-observation rule.
+
+        This is the JQ9935 case. Sport Vision withdrew the product, so the
+        sweep stopped linking it and its page answers 404. Delisting is
+        close to irreversible -- `enqueue_due` only probes active offers --
+        so it takes both.
+        """
+        sizes = load_bytes("sportm_getvelicini_M20325.json")
+        page = load_bytes("sportm_stansmith.html")
+        fetcher = make_fetcher({"ProductDetails": (200, HTML, page),
+                                "GetVelicini": (200, JSON, sizes)})
+        offer_id = self._probe_fixture(conn, fetcher)
+
+        with conn.cursor() as cur:
+            cur.execute("UPDATE merchant_offer"
+                        "   SET last_seen_at = now() - interval '9 days'"
+                        " WHERE id = %s", (offer_id,))
+
+        gone = make_fetcher({"GetVelicini": (410, HTML, b"gone")})
+        queue = MemoryFetchQueue()
+        queue.push(self._probe_job(offer_id))
+        run_once(conn, gone, queue)
+
+        with conn.cursor() as cur:
+            cur.execute("SELECT status FROM merchant_offer WHERE id = %s",
+                        (offer_id,))
+            assert cur.fetchone()[0] == "delisted"
+            cur.execute("SELECT count(*) FROM offer_variant"
+                        " WHERE offer_id = %s AND in_stock", (offer_id,))
+            assert cur.fetchone()[0] == 0
+
+    def test_transient_failure_still_changes_nothing(self, conn):
+        """503 is evidence about the shop, not about the product.
+
+        The guard this protects: one bad night behind a WAF or a 5xx must
+        not empty a merchant. `last_checked_at` still moves so the queue
+        does not jam on an unreachable shop, but stock and price stand.
+        """
+        sizes = load_bytes("sportm_getvelicini_M20325.json")
+        page = load_bytes("sportm_stansmith.html")
+        fetcher = make_fetcher({"ProductDetails": (200, HTML, page),
+                                "GetVelicini": (200, JSON, sizes)})
+        offer_id = self._probe_fixture(conn, fetcher)
+
+        with conn.cursor() as cur:
+            cur.execute("UPDATE merchant_offer"
+                        "   SET last_seen_at = now() - interval '9 days'"
+                        " WHERE id = %s", (offer_id,))
+            cur.execute("SELECT id FROM offer_variant WHERE offer_id = %s"
+                        " ORDER BY id LIMIT 1", (offer_id,))
+            variant_id = cur.fetchone()[0]
+            cur.execute("UPDATE offer_variant"
+                        "   SET last_checked_at = now() - interval '30 days'"
+                        " WHERE offer_id = %s", (offer_id,))
+            cur.execute("SELECT count(*) FROM offer_variant"
+                        " WHERE offer_id = %s AND in_stock", (offer_id,))
+            in_stock_before = cur.fetchone()[0]
+
+        flaky = make_fetcher({"GetVelicini": (503, HTML, b"nope")})
+        queue = MemoryFetchQueue()
+        queue.push(self._probe_job(offer_id, variant_id))
+        run_once(conn, flaky, queue)
+
+        with conn.cursor() as cur:
+            cur.execute("SELECT status FROM merchant_offer WHERE id = %s",
+                        (offer_id,))
+            assert cur.fetchone()[0] == "active", "a 5xx retired an offer"
+            cur.execute("SELECT count(*) FROM offer_variant"
+                        " WHERE offer_id = %s AND in_stock", (offer_id,))
+            assert cur.fetchone()[0] == in_stock_before
+            # And the queue still moves on.
+            cur.execute("SELECT last_checked_at > now() - interval '1 hour'"
+                        " FROM offer_variant WHERE id = %s", (variant_id,))
+            assert cur.fetchone()[0] is True
+
     def test_implausible_price_move_is_quarantined(self, conn):
         """A parser reading the wrong element produces a huge jump.
 
