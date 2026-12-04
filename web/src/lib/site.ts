@@ -36,9 +36,8 @@ export const SITE_NAME = BRAND_DOMAIN;
  * ellipsis. Every page's own description follows the same ceiling.
  */
 export const SITE_DESCRIPTION =
-  "Спореди ги цените на спортска опрема, обувки и парфеми во " +
-  "македонските онлајн продавници. Еден производ, сите понуди, " +
-  "подредени од најниската цена.";
+    "Спореди ги цените на обувки, облека, спортска опрема и парфеми во " +
+    "македонските онлајн продавници и пронајди ја најповолната понуда.";
 
 /**
  * The card image a page uses when it has no photograph of its own.

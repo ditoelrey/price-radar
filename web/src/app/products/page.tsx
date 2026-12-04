@@ -125,18 +125,33 @@ export async function generateMetadata({
   const params = await searchParams;
   const filters = readFilters(params);
   const page = Number(one(params.page) ?? 0) || 0;
-  const title = listingTitle({
+  const heading = listingTitle({
     q: filters.q,
     kind: filters.kind,
     category: filters.category,
     gender: filters.gender,
     sort: filters.sort,
   });
+  // Page two onwards says which page it is.
+  //
+  // Every page of a listing carried the same <title>, which is a
+  // duplicate as far as a crawler is concerned and useless to a reader
+  // with six tabs open. The canonical is already self-referencing per
+  // page, so the pages are meant to be told apart; the title simply did
+  // not.
+  //
+  // `page` is the URL's own value and is zero-based -- ?page=3 is the
+  // fourth page, and the pagination bar renders `page + 1`. The title
+  // uses the number the reader can see, not the index.
+  //
+  // Only the title. The description stays as it is: it describes the
+  // listing, which is the same listing on every page of it.
+  const title = page > 0 ? `${heading} — страница ${page + 1}` : heading;
   const { path, indexable } = listingCanonical(filters, page);
 
   const description = filters.q
     ? `Резултати за „${filters.q}" — споредба на цени од македонските продавници на ${SITE_NAME}.`
-    : `${title} од македонските продавници, подредени од најниска кон највисоката цена. ` +
+    : `${heading} од македонските продавници, подредени од најниска кон највисоката цена. ` +
       "Цените се проверуваат секоја ноќ.";
 
   return {

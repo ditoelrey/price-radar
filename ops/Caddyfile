@@ -23,6 +23,49 @@
 	# acme_ca https://acme-staging-v02.api.letsencrypt.org/directory
 
 	servers {
+		# Who is allowed to tell us who the client is.
+		#
+		# Staged before the DNS move and inert until it happens: with
+		# nothing arriving from these ranges, every request is still
+		# judged by its own socket address.
+		#
+		# Once Cloudflare is in front, every connection arrives from one
+		# of its edges and the socket address becomes useless --
+		# `click_event.ip_hash` would turn into a hash of about a dozen
+		# Cloudflare IPs, and the bot and deduplication figures built on
+		# it would quietly become noise. These ranges say the edge may
+		# be believed when it names the visitor.
+		#
+		# Only from these ranges. That is the whole security of it: the
+		# header is trivially forgeable by anyone who can reach port 443
+		# directly, which is why the firewall step in ops/DEPLOY.md is
+		# part of the cutover and not an afterthought.
+		#
+		# The list is Cloudflare's published one (cloudflare.com/ips).
+		# It changes rarely, and not silently -- but it does change, so
+		# it is worth re-checking when something that should be behind
+		# the proxy starts looking like it is not.
+		trusted_proxies static \
+ 173.245.48.0/20 103.21.244.0/22 103.22.200.0/22 \
+ 103.31.4.0/22 141.101.64.0/18 108.162.192.0/18 \
+ 190.93.240.0/20 188.114.96.0/20 197.234.240.0/22 \
+ 198.41.128.0/17 162.158.0.0/15 104.16.0.0/13 \
+ 104.24.0.0/14 172.64.0.0/13 131.0.72.0/22 \
+ 2400:cb00::/32 2606:4700::/32 2803:f800::/32 \
+ 2405:b500::/32 2405:8100::/32 2a06:98c0::/29 \
+ 2c0f:f248::/32
+
+		# And which header to believe them about.
+		#
+		# `CF-Connecting-IP` carries exactly one address and Cloudflare
+		# sets it itself, overwriting anything the visitor sent.
+		# `X-Forwarded-For` is a list that anyone may prepend to, and
+		# picking the right element out of it is the part everybody gets
+		# wrong. Taking the single-valued header instead removes the
+		# question. It is listed second only as the fallback for a
+		# trusted proxy that is not Cloudflare.
+		client_ip_headers CF-Connecting-IP X-Forwarded-For
+
 		# HTTP/3 off, on measurement rather than principle.
 		#
 		# Caddy enables h3 by default and advertises it with
@@ -151,11 +194,61 @@
 	header @crawl_abuse Retry-After "3600"
 	respond @crawl_abuse "Too many requests. See /robots.txt" 429
 
+	# The home page may be cached at the edge. Nothing else here may.
+	#
+	# `force-dynamic` makes Next send `private, no-store` on this page,
+	# which is right about the render -- the figures come from the
+	# catalogue on every request -- and wrong about the result, which is
+	# identical for every visitor. Behind Cloudflare that header means
+	# the edge holds nothing and every visit crosses to Macedonia.
+	#
+	# `max-age=0` keeps browsers revalidating, so a reader never sees a
+	# stale page; `s-maxage` applies only to the shared cache. Five
+	# minutes is deliberately far below the daily rhythm of the data,
+	# and the freshness line cannot be made to lie by it in any case:
+	# the instant is in the HTML and the browser does the arithmetic,
+	# so a cached copy reports its own age correctly.
+	#
+	# The page is not personalised -- no auth, no cookie-dependent
+	# content -- which is the condition that makes `public` safe here
+	# and would not make it safe on a listing with a session in it.
+	@home path /
+	header @home >Cache-Control "public, max-age=0, s-maxage=300, stale-while-revalidate=600"
+
+	# The two paths that must never be held by anything.
+	#
+	# /out/* is the billable click. A cached redirect would send later
+	# shoppers to one shopper's destination and, worse, would stop the
+	# click reaching us at all -- the API already says so on its own
+	# response, and this repeats it at the edge so that the guarantee
+	# does not depend on a single upstream header surviving.
+	#
+	# /api/* includes /api/revalidate, which is the crawl's purge hook.
+	# A cached response there would mean the purge appeared to succeed
+	# while nothing was purged.
+	@nostore path /out/* /api/*
+	header @nostore >Cache-Control "no-store, no-cache, must-revalidate, max-age=0"
+
 	# `reverse_proxy` sets X-Forwarded-For, -Proto and -Host itself, which
 	# is what makes TRUST_FORWARDED_FOR correct for the API -- and it is
 	# only correct because the API no longer has a public port of its own
 	# for someone to forge that header at directly.
-	reverse_proxy web:3000
+	reverse_proxy web:3000 {
+		# One address, already decided.
+		#
+		# `{http.request.client_ip}` is what the two settings in the
+		# global block above produce: the socket address today, the
+		# visitor's own address once Cloudflare is in front and the
+		# connection came from a range we trust.
+		#
+		# Setting it here rather than leaving the default append means
+		# the API receives a single-element X-Forwarded-For it can read
+		# without choosing. Its existing rule -- trust the leftmost
+		# entry, and only when TRUST_FORWARDED_FOR is set -- then stays
+		# correct before and after the move, with nothing to change in
+		# Java on cutover day.
+		header_up X-Forwarded-For {http.request.client_ip}
+	}
 }
 
 # One canonical hostname. NEXT_PUBLIC_SITE_URL is baked into every canonical
