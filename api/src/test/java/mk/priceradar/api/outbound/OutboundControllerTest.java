@@ -49,14 +49,15 @@ class OutboundControllerTest {
     }
 
     @Test
-    @DisplayName("redirects with 302 to the shop's product URL")
+    @DisplayName("redirects with 302 to the shop's tagged product URL")
     void redirects() {
         when(repository.findTarget(11L)).thenReturn(Optional.of(TARGET));
 
         var response = controller.out(11L, request());
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.FOUND);
-        assertThat(response.getHeaders().getLocation()).hasToString(TARGET.productUrl());
+        assertThat(response.getHeaders().getLocation())
+                .hasToString(TARGET.redirectUrl());
     }
 
     @Test
@@ -84,7 +85,8 @@ class OutboundControllerTest {
         // Losing a ledger row is bad. Breaking the shopper's journey -- and
         // the shop's sale -- because our database hiccuped is worse.
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.FOUND);
-        assertThat(response.getHeaders().getLocation()).hasToString(TARGET.productUrl());
+        assertThat(response.getHeaders().getLocation())
+                .hasToString(TARGET.redirectUrl());
     }
 
     @Test
@@ -131,7 +133,10 @@ class OutboundControllerTest {
         // A cached redirect would send later shoppers to a stale destination
         // and, worse, stop the click reaching us at all.
         assertThat(headers.getCacheControl()).contains("no-store");
-        assertThat(headers.getFirst("Referrer-Policy")).isEqualTo("no-referrer");
+        // `origin` and not `no-referrer`: the shop needs to be able to
+        // see that the visit came from us, and the hostname alone does
+        // that without handing over the path.
+        assertThat(headers.getFirst("Referrer-Policy")).isEqualTo("origin");
     }
 
     @Test
@@ -152,9 +157,53 @@ class OutboundControllerTest {
     }
 
     @Test
-    @DisplayName("no affiliate template means a direct redirect")
+    @DisplayName("no affiliate template means a direct, tagged redirect")
     void noAffiliateTemplate() {
-        assertThat(TARGET.redirectUrl()).isEqualTo(TARGET.productUrl());
+        assertThat(TARGET.redirectUrl()).isEqualTo(TARGET.productUrl()
+                + "?utm_source=topcena.mk&utm_medium=referral"
+                + "&utm_campaign=price-comparison&utm_content=11");
+    }
+
+    @Test
+    @DisplayName("campaign tags join an existing query with &")
+    void tagsJoinExistingQuery() {
+        String url = OutboundRepository.withCampaignTags(
+                "https://shop.mk/p?colour=red", 11L);
+
+        assertThat(url).startsWith("https://shop.mk/p?colour=red&utm_source=");
+    }
+
+    @Test
+    @DisplayName("campaign tags go before a fragment, never inside it")
+    void tagsPrecedeFragment() {
+        String url = OutboundRepository.withCampaignTags(
+                "https://shop.mk/p?a=1#reviews", 11L);
+
+        // Inside the fragment they would never reach the shop's server.
+        assertThat(url).endsWith("#reviews");
+        assertThat(url).contains("a=1&utm_source=topcena.mk");
+        assertThat(url.indexOf("utm_source")).isLessThan(url.indexOf("#"));
+    }
+
+    @Test
+    @DisplayName("a tag the shop already set is left alone")
+    void existingTagIsNotOverwritten() {
+        String url = OutboundRepository.withCampaignTags(
+                "https://shop.mk/p?utm_source=facebook", 11L);
+
+        assertThat(url).contains("utm_source=facebook");
+        assertThat(url).doesNotContain("utm_source=topcena.mk");
+        assertThat(url).contains("utm_medium=referral");
+    }
+
+    @Test
+    @DisplayName("a bare trailing ? gains no second one")
+    void bareQuestionMark() {
+        String url = OutboundRepository.withCampaignTags("https://shop.mk/p?", 11L);
+
+        assertThat(url).isEqualTo("https://shop.mk/p?utm_source=topcena.mk"
+                + "&utm_medium=referral&utm_campaign=price-comparison"
+                + "&utm_content=11");
     }
 
     @Test

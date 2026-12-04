@@ -98,8 +98,16 @@ public class OutboundController {
         headers.setLocation(URI.create(destination));
         headers.setCacheControl("no-store, no-cache, must-revalidate, max-age=0");
         headers.setPragma("no-cache");
-        // Do not leak our internal paths to the shop as a referrer.
-        headers.add("Referrer-Policy", "no-referrer");
+        // `origin`, so the shop is told https://topcena.mk/ and no more.
+        //
+        // This was `no-referrer`, which met the same goal -- keep our
+        // internal paths off the shop's logs -- by telling it nothing at
+        // all. The cost was not obvious until a merchant asked how to
+        // see our traffic: with no Referer and no campaign parameters,
+        // the honest answer was that they could not. An origin-only
+        // referrer gives them an attributable visit in whatever they
+        // already run, and still sends them nothing but the hostname.
+        headers.add("Referrer-Policy", "origin");
         return new ResponseEntity<>(headers, HttpStatus.FOUND);
     }
 

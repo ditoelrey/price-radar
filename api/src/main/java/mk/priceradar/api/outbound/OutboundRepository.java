@@ -93,11 +93,15 @@ public class OutboundRepository {
          *
          * <p>When a merchant has an affiliate template, the deep link goes
          * through it so the click is attributable; otherwise straight to the
-         * shop's own page.
+         * shop's own page, tagged so the shop can see where it came from.
+         *
+         * <p>The template path is left alone deliberately. A network's link
+         * carries its own attribution and its own rules about what may be
+         * appended, and ours would at best be redundant there.
          */
         public String redirectUrl() {
             if (affiliateTemplate == null || affiliateTemplate.isBlank()) {
-                return productUrl;
+                return withCampaignTags(productUrl, variantId);
             }
             return affiliateTemplate
                     .replace("{url}", java.net.URLEncoder.encode(
@@ -105,6 +109,79 @@ public class OutboundRepository {
                     .replace("{rawUrl}", productUrl)
                     .replace("{variantId}", Long.toString(variantId));
         }
+    }
+
+    /**
+     * The shop's own URL with our campaign tags on it.
+     *
+     * <p>Built by hand rather than with {@link java.net.URI}, because
+     * these strings come from nine different shops and a URI that throws
+     * on a stray space or an unescaped bracket would turn a billable
+     * click into a 404. String surgery cannot fail that way.
+     *
+     * <p>Three things it has to get right:
+     *
+     * <ul>
+     *   <li>A fragment is split off first and re-attached last.
+     *       Appending after a {@code #} puts the parameters inside the
+     *       fragment, where no server or analytics tool will ever see
+     *       them.</li>
+     *   <li>{@code ?} only when the URL has no query yet, {@code &}
+     *       when it has -- and neither when it ends in a bare
+     *       {@code ?}.</li>
+     *   <li>A tag the shop already set is left as it found it. Several
+     *       of these product URLs come out of the shops' own campaigns
+     *       with a {@code utm_source} already on them, and overwriting
+     *       it would corrupt their reporting to fix ours.</li>
+     * </ul>
+     */
+    static String withCampaignTags(String url, long variantId) {
+        if (url == null || url.isBlank()) {
+            return url;
+        }
+        int hash = url.indexOf('#');
+        String fragment = hash >= 0 ? url.substring(hash) : "";
+        String head = hash >= 0 ? url.substring(0, hash) : url;
+
+        int mark = head.indexOf('?');
+        String query = mark >= 0 ? head.substring(mark + 1) : "";
+
+        StringBuilder tags = new StringBuilder();
+        addTag(tags, query, "utm_source", "topcena.mk");
+        addTag(tags, query, "utm_medium", "referral");
+        addTag(tags, query, "utm_campaign", "price-comparison");
+        addTag(tags, query, "utm_content", Long.toString(variantId));
+        if (tags.isEmpty()) {
+            return url;
+        }
+
+        String separator = mark < 0 ? "?" : (query.isEmpty() ? "" : "&");
+        return head + separator + tags + fragment;
+    }
+
+    private static void addTag(StringBuilder tags, String query,
+                               String key, String value) {
+        if (hasParam(query, key)) {
+            return;
+        }
+        if (!tags.isEmpty()) {
+            tags.append('&');
+        }
+        tags.append(key).append('=').append(value);
+    }
+
+    private static boolean hasParam(String query, String key) {
+        if (query.isEmpty()) {
+            return false;
+        }
+        for (String part : query.split("&")) {
+            int equals = part.indexOf('=');
+            String name = equals >= 0 ? part.substring(0, equals) : part;
+            if (name.equalsIgnoreCase(key)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     public record ClickContext(String sessionId, byte[] ipHash, byte[] uaHash,
