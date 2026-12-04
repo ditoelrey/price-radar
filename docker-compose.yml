@@ -287,6 +287,17 @@ services:
         # here, not from the environment below. Both are set because the
         # same variable is read at two different times.
         API_BASE_URL: ${API_BASE_URL:-http://api:8080}
+        # The GA4 property. Defaulted here rather than left to the
+        # server's .env on purpose: a measurement id is public -- it
+        # ships in the HTML of every page -- so there is nothing to
+        # protect, and keeping it in git means a build from a clean
+        # checkout is the build that runs in production. The last
+        # thing that lived only in the server's environment was a
+        # gitignored directory, and it cost an afternoon.
+        #
+        # Export NEXT_PUBLIC_GA_ID= (empty) to build a container that
+        # reports nothing.
+        NEXT_PUBLIC_GA_ID: ${NEXT_PUBLIC_GA_ID-G-FJ2KPB1D38}
     container_name: price-radar-web
     depends_on:
       api:

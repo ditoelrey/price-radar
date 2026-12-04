@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { GoogleAnalytics } from "@next/third-parties/google";
 import { Inter } from "next/font/google";
 
 import { BRAND_DOMAIN, SITE_TAGLINE } from "@/components/logo";
@@ -71,12 +72,41 @@ export const metadata: Metadata = {
   },
 };
 
+/**
+ * The GA4 property, or nothing.
+ *
+ * Read at module scope rather than inside the component because
+ * `NEXT_PUBLIC_*` is substituted by the bundler at build time, not
+ * looked up at runtime: this is a constant by the time it ships, and
+ * writing it as one keeps that obvious.
+ *
+ * Unset means no tag at all. That is what keeps `next dev` clean --
+ * nothing in the local environment defines it, so a developer
+ * reloading a page two hundred times does not spend the property's
+ * quota or put localhost traffic in the reports.
+ */
+const GA_ID = process.env.NEXT_PUBLIC_GA_ID;
+
 export default function RootLayout({
   children,
 }: Readonly<{ children: React.ReactNode }>) {
   return (
     <html lang="mk" suppressHydrationWarning>
       <body className={`${inter.variable} font-sans`}>{children}</body>
+      {/* After the body, and after hydration.
+
+          `GoogleAnalytics` loads gtag.js with Next's
+          `afterInteractive` strategy, so it is fetched once the page
+          is usable rather than before first paint. The warm render is
+          about 0.10s and the LCP element is the headline; an analytics
+          tag must not be in front of either.
+
+          Not Tag Manager. Its reason to exist is letting people
+          without repository access add tags without a deploy, and
+          there is nobody here in that position -- so it would be a
+          container fetch and about 90 KB bought for nothing, and it
+          is the heavier of the two on INP. */}
+      {GA_ID ? <GoogleAnalytics gaId={GA_ID} /> : null}
     </html>
   );
 }

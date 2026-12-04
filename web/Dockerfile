@@ -38,6 +38,11 @@ ENV NEXT_PUBLIC_SITE_URL=${NEXT_PUBLIC_SITE_URL}
 # the storefront's own container. The default here is the compose service.
 ARG API_BASE_URL=http://api:8080
 ENV API_BASE_URL=${API_BASE_URL}
+# Baked for the same reason as the site URL above. Empty is a valid
+# value and means the layout renders no tag at all, which is what a
+# build for anywhere that is not production wants.
+ARG NEXT_PUBLIC_GA_ID
+ENV NEXT_PUBLIC_GA_ID=${NEXT_PUBLIC_GA_ID}
 ENV NEXT_TELEMETRY_DISABLED=1
 RUN npm run build
 
