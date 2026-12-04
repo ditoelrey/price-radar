@@ -288,6 +288,18 @@ export function MainNav({
   const [openKind, setOpenKind] = useState<string | null>(null);
   const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const navRef = useRef<HTMLDivElement>(null);
+  /**
+   * The vertical whose panel a click has just dismissed.
+   *
+   * Clicking a category closes the menu, but the pointer is still
+   * sitting on the row that opened it, and `mouseenter` fires again the
+   * moment the panel disappears from under it -- so without this the
+   * menu reappears instantly and the click looks like it did nothing.
+   *
+   * A ref rather than state: nothing renders from it, and it must be
+   * readable by the very next pointer event rather than after a commit.
+   */
+  const dismissed = useRef<string | null>(null);
 
   const cancelClose = () => {
     if (closeTimer.current) {
@@ -296,9 +308,31 @@ export function MainNav({
     }
   };
 
-  const open = (kind: string) => {
+  /**
+   * @param viaPointer whether a hover asked for this, rather than focus.
+   *
+   * Only hover is suppressed. A keyboard user tabbing on after
+   * activating a link has made a new, deliberate request and may never
+   * generate the `mouseleave` that clears the flag.
+   */
+  const open = (kind: string, viaPointer = false) => {
+    if (viaPointer && dismissed.current === kind) return;
     cancelClose();
     setOpenKind(kind);
+  };
+
+  /**
+   * Shut the menu now, because the shopper has chosen something.
+   *
+   * Not `scheduleClose`: that exists so the pointer can cross the gap
+   * between the row and the panel without the menu vanishing, and a
+   * quarter of a second of open menu over a page that is already
+   * navigating reads as a bug.
+   */
+  const dismiss = (kind: string | null) => {
+    cancelClose();
+    dismissed.current = kind;
+    setOpenKind(null);
   };
 
   const scheduleClose = () => {
@@ -328,7 +362,11 @@ export function MainNav({
         "hidden md:block",
         inline ? "min-w-0 flex-1" : "relative border-t",
       )}
-      onMouseLeave={scheduleClose}
+      onMouseLeave={() => {
+        // Away from the whole bar: the next hover is a fresh approach.
+        dismissed.current = null;
+        scheduleClose();
+      }}
       onBlur={(event) => {
         if (!navRef.current?.contains(event.relatedTarget as Node)) {
           setOpenKind(null);
@@ -415,8 +453,9 @@ export function MainNav({
             <div
               key={vertical.kind}
               className={cn("flex", !inline && "flex-1")}
-              onMouseEnter={() => open(vertical.kind)}
+              onMouseEnter={() => open(vertical.kind, true)}
               onFocus={() => open(vertical.kind)}
+              onClick={() => dismiss(vertical.kind)}
             >
               {trigger}
             </div>
@@ -429,6 +468,15 @@ export function MainNav({
           className="absolute inset-x-0 top-full z-40 border-y bg-background shadow-lg"
           onMouseEnter={cancelClose}
           onMouseLeave={scheduleClose}
+          // One handler on the panel rather than a callback threaded
+          // through `VerticalMenu` and every list it renders: the links
+          // are several components deep and all this needs to know is
+          // that one of them was clicked.
+          onClick={(event) => {
+            if ((event.target as HTMLElement).closest("a")) {
+              dismiss(openKind);
+            }
+          }}
         >
           <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6">
             {(() => {
