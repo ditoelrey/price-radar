@@ -120,11 +120,43 @@ export function formatSizeEu(
 }
 
 /** „Проверена пред 4 мин." — shown against every price, never buried. */
-export function formatCheckedAt(iso: string | null | undefined): string {
-  if (!iso) return "сè уште не е проверено";
+/**
+ * Whole minutes since the instant, or null if there is not one.
+ *
+ * Shared so the singular and plural wordings cannot drift apart on
+ * where an hour becomes a day. Only the words differ between them.
+ */
+function minutesSince(iso: string | null | undefined): number | null {
+  if (!iso) return null;
   const then = new Date(iso).getTime();
-  if (Number.isNaN(then)) return "сè уште не е проверено";
-  const minutes = Math.max(0, Math.round((Date.now() - then) / 60000));
+  if (Number.isNaN(then)) return null;
+  return Math.max(0, Math.round((Date.now() - then) / 60000));
+}
+
+/**
+ * The same thing said about the catalogue rather than one offer.
+ *
+ * „Проверени", plural, because the home page's line is about 33 097
+ * products and „Проверено пред 21 ч." there reads as though one
+ * thing had been looked at. The offer row keeps the singular, which
+ * is correct for it: that line is about one shop's one price.
+ */
+export function formatCheckedAtMany(
+  iso: string | null | undefined,
+): string {
+  const minutes = minutesSince(iso);
+  if (minutes === null) return "сè уште не се проверени";
+  if (minutes < 1) return "Токму сега проверени";
+  if (minutes < 60) return `Проверени пред ${minutes} мин.`;
+  const hours = Math.round(minutes / 60);
+  if (hours < 24) return `Проверени пред ${hours} ч.`;
+  const days = Math.round(hours / 24);
+  return `Проверени пред ${days} ${days === 1 ? "ден" : "дена"}`;
+}
+
+export function formatCheckedAt(iso: string | null | undefined): string {
+  const minutes = minutesSince(iso);
+  if (minutes === null) return "сè уште не е проверено";
   if (minutes < 1) return "Токму сега проверено";
   if (minutes < 60) return `Проверено пред ${minutes} мин.`;
   const hours = Math.round(minutes / 60);

@@ -128,3 +128,86 @@
     font-feature-settings: "tnum";
   }
 }
+
+@layer components {
+  /*
+   * The hero's two decorative layers. Both are paint-only: no image, no
+   * request, nothing for the LCP element to wait behind.
+   *
+   * They are here rather than in arbitrary Tailwind values because both
+   * are multi-stop gradients with commas in them, and a class like
+   * `bg-[radial-gradient(...,...)]` has to be written with escaped commas
+   * and underscores-for-spaces -- unreadable, and unreviewable the next
+   * time someone wants to move a light six percent to the left.
+   */
+
+  /*
+   * Two soft lights behind the search box: the brand green on the left,
+   * the brand blue on the right, at 8% and 7%.
+   *
+   * The colours are the tokens themselves, so both follow the theme --
+   * in dark mode `--price` and `--primary` are the lighter variants and
+   * these stay the same two lights rather than turning into mud.
+   *
+   * Sized in rem and placed in percentages, so on a 1920px monitor they
+   * stay two distinct lights either side of the field instead of
+   * stretching into one wash across the whole width.
+   */
+  .hero-ambient {
+    background-image:
+      radial-gradient(
+        40rem 20rem at 20% 0%,
+        hsl(var(--price) / 0.08),
+        transparent 70%
+      ),
+      radial-gradient(
+        40rem 20rem at 80% 15%,
+        hsl(var(--primary) / 0.07),
+        transparent 70%
+      );
+  }
+
+  /*
+   * A 24px dot grid at 4%, masked so it is densest behind the headline
+   * and gone well before the section border.
+   *
+   * The mask is the whole point. An unmasked grid stops dead at the
+   * section edge and draws a line exactly where the eye should find
+   * nothing, which reads as a rendering fault rather than as texture.
+   *
+   * `-webkit-mask-image` is still required: Safari only unprefixed
+   * `mask-image` in 15.4, and iOS versions below that are a real share of
+   * this audience. Without it the grid is simply unmasked there -- the
+   * hard edge, not a missing grid.
+   */
+  .hero-grid {
+    background-image: radial-gradient(
+      circle at 1px 1px,
+      hsl(var(--foreground) / 0.04) 1px,
+      transparent 0
+    );
+    background-size: 24px 24px;
+    -webkit-mask-image: radial-gradient(
+      75% 65% at 50% 30%,
+      #000 0%,
+      transparent 100%
+    );
+    mask-image: radial-gradient(75% 65% at 50% 30%, #000 0%, transparent 100%);
+  }
+
+  /*
+   * Quieter on a phone, where the hero is a third of the height and the
+   * same dots read as noise behind the one thing on the screen.
+   */
+  @media (max-width: 639px) {
+    .hero-grid {
+      background-size: 20px 20px;
+      opacity: 0.6;
+    }
+  }
+
+  /*
+   * Nothing here animates, so there is no reduced-motion case to answer.
+   * If a light is ever made to drift, it answers it here.
+   */
+}

@@ -500,6 +500,11 @@ public class CatalogService {
         return size.trim().toUpperCase(java.util.Locale.ROOT);
     }
 
+    /** @see CatalogRepository#lastCheckedAt() */
+    public Dtos.Freshness freshness() {
+        return new Dtos.Freshness(repository.lastCheckedAt().orElse(null));
+    }
+
     public Optional<Dtos.ProductDetail> detail(String slug, Double sizeEu) {
         return detail(slug, sizeEu, null);
     }

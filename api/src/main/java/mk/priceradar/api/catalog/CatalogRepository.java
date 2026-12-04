@@ -53,6 +53,39 @@ public class CatalogRepository {
 
     private final JdbcClient db;
 
+    /**
+     * When a shop was last asked anything, across the whole catalogue.
+     *
+     * {@code offer_variant.last_checked_at} and not
+     * {@code product_price_summary.updated_at}, for the reason spelled
+     * out on the detail query: the summary is stamped {@code now()} by
+     * every promotion and by maintenance passes that touch no shop, so
+     * a page reading from it claimed the catalogue was refreshed today
+     * while each offer underneath said "checked 4 days ago". The home
+     * page's freshness line and the per-offer lines now read the same
+     * column and agree by construction.
+     *
+     * Empty on an empty catalogue, which the caller renders as nothing
+     * rather than as a date.
+     *
+     * This is a sequential scan -- about 150ms over 306k rows, because
+     * {@code offer_variant_due_idx} leads with {@code freshness_tier}
+     * and cannot serve a bare {@code max()}. That is affordable only
+     * because the storefront caches it under the catalogue tag and
+     * purges it on the revalidate hook, so it runs once per crawl
+     * rather than once per visitor. Do not call it per request.
+     */
+    public Optional<Instant> lastCheckedAt() {
+        // .list() rather than .optional(): max() over an empty table is one
+        // row holding NULL, not no rows, and Optional does not take a null.
+        List<Instant> rows = db.sql(
+                        "SELECT max(last_checked_at) AS last_checked_at"
+                                + " FROM offer_variant")
+                .query((rs, n) -> toInstant(rs, "last_checked_at"))
+                .list();
+        return rows.isEmpty() ? Optional.empty() : Optional.ofNullable(rows.get(0));
+    }
+
     public CatalogRepository(JdbcClient db) {
         this.db = db;
     }

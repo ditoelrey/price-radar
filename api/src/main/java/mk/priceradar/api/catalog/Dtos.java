@@ -399,6 +399,21 @@ public final class Dtos {
             List<Offer> offers) {
     }
 
+    /**
+     * How fresh the catalogue is, as one instant.
+     *
+     * No pre-formatted "4 hours ago" and no server-side age: the
+     * storefront caches this response, so any interval computed here
+     * would be the interval at render time and would go on being
+     * served long after it stopped being true. The browser does the
+     * arithmetic from the instant, exactly as it does for the
+     * per-offer check times.
+     *
+     * Null where the catalogue holds no checked offer at all.
+     */
+    public record Freshness(Instant lastCheckedAt) {
+    }
+
     /** Derive a stock state we can defend, given how old the check is. */
     public static StockState stockState(Boolean inStock, Instant checkedAt,
                                         Duration staleAfter) {

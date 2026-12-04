@@ -479,6 +479,30 @@ export async function fetchFacets(
  * and a hardcoded "6 продавници" was wrong within a month of being typed.
  * Zero on failure, and the caller draws nothing rather than a guess.
  */
+/**
+ * When a shop was last asked anything, or null.
+ *
+ * Swallows its failure the way `fetchShopCount` does: the home page
+ * renders without the line rather than not rendering. A missing
+ * freshness claim is a smaller problem than a 500 on the landing
+ * page, and this is the one figure on the strip that is decoration
+ * if it is absent and a lie if it is wrong.
+ *
+ * Cached under the catalogue tag like every other read here, so the
+ * value is recomputed when the crawl posts /api/revalidate -- which
+ * is the moment it changes, and the only moment it changes.
+ */
+export async function fetchFreshness(): Promise<string | null> {
+  try {
+    const res = await get<{ lastCheckedAt: string | null }>(
+      "/api/v1/meta/freshness",
+    );
+    return res.lastCheckedAt;
+  } catch {
+    return null;
+  }
+}
+
 export async function fetchShopCount(): Promise<number> {
   try {
     const shops = await get<FacetOption[]>(

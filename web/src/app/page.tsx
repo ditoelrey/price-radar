@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 
 import { ProductCard } from "@/components/catalog/product-card";
 import { DealCarousel } from "@/components/home/deal-carousel";
+import { CrawlFreshness } from "@/components/home/crawl-freshness";
 import { HeroSearch } from "@/components/home/hero-search";
 import { SpreadCard } from "@/components/home/spread-card";
 import {
@@ -13,6 +14,7 @@ import { SiteHeader } from "@/components/site-header";
 import { StructuredData } from "@/components/structured-data";
 import { homeLd, organizationLd, websiteLd } from "@/lib/structured-data";
 import {
+  fetchFreshness,
   fetchShopCount,
   fetchSpreadDeal,
   searchProducts,
@@ -83,7 +85,8 @@ export default async function Home() {
   // One round of requests, all of it in parallel: three comparison cards,
   // five tabs of deals, and the two figures the trust strip is allowed to
   // claim. Nothing here waits on anything else.
-  const [spreads, deals, total, merchants] = await Promise.all([
+  const [spreads, deals, total, merchants, lastCheckedAt] =
+    await Promise.all([
     Promise.all(
       SPREAD_SLOTS.map(async (slot) => {
         const found = await fetchSpreadDeal(slot.kind);
@@ -105,6 +108,7 @@ export default async function Home() {
     ),
     searchProducts({ kind: "all", pageSize: 1 }),
     fetchShopCount(),
+    fetchFreshness(),
   ]);
 
   const cards = spreads.filter((deal): deal is SpreadDeal => deal !== null);
@@ -165,8 +169,28 @@ export default async function Home() {
 
       <main className="flex-1">
         {/* ---------------------------------------------------- the hero */}
-        <section className="border-b bg-gradient-to-b from-price-muted/60 to-background">
-          <div className="mx-auto w-full max-w-3xl px-4 py-10 text-center sm:px-6 sm:py-14">
+        {/* Two decorative layers under the content, both pure paint:
+            a pair of brand-coloured lights either side of the search
+            box, and a dot grid masked so it dissolves before it
+            reaches the edges. No image and no request, which is the
+            constraint that matters here -- the LCP element is the
+            headline, and nothing added for looks should queue in
+            front of it.
+
+            `aria-hidden` and `pointer-events-none` on both: they are
+            texture, not content, and the search field sits on top of
+            them. The content div takes `relative` so it paints above
+            without anyone needing a z-index. */}
+        <section className="relative border-b bg-gradient-to-b from-price-muted/60 to-background">
+          <div
+            aria-hidden
+            className="hero-ambient pointer-events-none absolute inset-0"
+          />
+          <div
+            aria-hidden
+            className="hero-grid pointer-events-none absolute inset-0"
+          />
+          <div className="relative mx-auto w-full max-w-3xl px-4 py-10 text-center sm:px-6 sm:py-14">
             <h1 className="text-2xl font-bold tracking-tight sm:text-4xl">
               Сите цени на едно место.{" "}
               <br className="hidden sm:inline" />
@@ -175,19 +199,35 @@ export default async function Home() {
 
             <HeroSearch />
 
-            {/* Two figures, both counted from the database on this request.
-                Deliberately no freshness claim: the crawler is not on a
-                daily schedule yet, and a site about honest prices cannot
-                open with a date it cannot keep. */}
-            <p className="mt-6 text-xs text-muted-foreground">
-              <span className="tnum font-semibold text-foreground">
-                {groupDigits(total.total ?? total.items.length, 0)}
-              </span>{" "}
-              производи ·{" "}
-              <span className="tnum font-semibold text-foreground">
-                {merchants}
-              </span>{" "}
-              продавници
+            {/* Three figures now, all three counted rather than claimed.
+
+                This used to say, in a comment here, that there was
+                deliberately no freshness claim because the crawler was
+                not on a daily schedule and a site about honest prices
+                cannot open with a date it cannot keep. The crawler runs
+                at 02:00 nightly now, so the date is keepable -- and it
+                is the one claim on this page a shop cannot make.
+
+                It is still allowed to be absent: `fetchFreshness`
+                answers null on any failure and the component renders
+                nothing, so the strip loses a clause rather than the
+                page losing a render. */}
+            <p className="mt-6 flex flex-wrap items-center justify-center gap-x-1.5 gap-y-1 text-xs text-muted-foreground">
+              <CrawlFreshness iso={lastCheckedAt}>
+                <span>
+                  <span className="tnum font-semibold text-foreground">
+                    {groupDigits(total.total ?? total.items.length, 0)}
+                  </span>{" "}
+                  производи
+                </span>
+                <span aria-hidden>·</span>
+                <span>
+                  <span className="tnum font-semibold text-foreground">
+                    {merchants}
+                  </span>{" "}
+                  продавници
+                </span>
+              </CrawlFreshness>
             </p>
           </div>
         </section>

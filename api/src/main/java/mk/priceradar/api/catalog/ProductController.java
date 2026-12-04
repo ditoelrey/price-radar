@@ -40,6 +40,19 @@ public class ProductController {
     }
 
     /**
+     * When a shop was last asked anything, for the home page's
+     * freshness line.
+     *
+     * Under {@code /meta/} rather than beside the catalogue reads: it
+     * describes the pipeline, not the products, and nothing about it
+     * takes a filter.
+     */
+    @GetMapping("/meta/freshness")
+    public Dtos.Freshness freshness() {
+        return catalog.freshness();
+    }
+
+    /**
      * @param kind which category kinds to list. Defaults to footwear, since
      *        this is a sneaker comparison site and the pipeline crawls shops
      *        that also sell socks and ski leggings. Pass {@code kind=all} to
