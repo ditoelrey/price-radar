@@ -367,7 +367,9 @@ public class CatalogService {
     }
 
     public Optional<Dtos.SpreadDeal> spreadDeal(String kind) {
-        return repository.findSpreadDeal(kind).map(row -> new Dtos.SpreadDeal(
+        // The same staleness window the detail page softens stock with.
+        return repository.findSpreadDeal(
+                kind, (int) staleAfter.toMinutes()).map(row -> new Dtos.SpreadDeal(
                 row.slug(), row.name(), row.brand(), row.categoryMk(),
                 row.imageUrl(),
                 Dtos.Money.of(row.cheapestMinor(), row.currency(),

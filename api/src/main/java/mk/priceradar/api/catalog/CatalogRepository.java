@@ -1235,6 +1235,25 @@ public class CatalogRepository {
      * after. Only 4 798 products of 30 368 are carried by two shops at all,
      * and that filter is what keeps this off a full scan of
      * `offer_variant`.
+     *
+     * <p><b>Only offers checked recently.</b> This card ranks on the size
+     * of a gap, which makes it the one query in the app that actively
+     * seeks out the lowest price in the catalogue -- and an abandoned
+     * price is the lowest there is. A product withdrawn from a shop keeps
+     * its last seen price forever: {@code FULL_SWEEP=0} means nothing
+     * retires an offer that stopped appearing, so {@code status} stays
+     * {@code active} and {@code in_stock} stays whatever it was.
+     *
+     * <p>Measured on 2026-12-04: the top footwear card was a Sport Vision
+     * offer last seen on 11-13, 4 944 against 9 899 elsewhere, and the
+     * product had been withdrawn from that shop. Second place was a real,
+     * live gap of almost the same size. Three of the top six were
+     * withdrawn offers.
+     *
+     * <p>The window is {@code freshness.stale-after-minutes}, the same
+     * one the detail page uses to stop saying "in stock". Reusing it is
+     * the point: a price the product page will not vouch for is not a
+     * price the home page should be advertising.
      */
     private static final String SPREAD_DEAL = """
             WITH per_shop AS (
@@ -1254,6 +1273,8 @@ public class CatalogRepository {
                   LEFT JOIN category c2 ON c2.id = pr.category_id
                  WHERE ov.price_minor IS NOT NULL
                    AND ov.in_stock IS NOT FALSE
+                   AND ov.last_checked_at
+                       > now() - make_interval(mins => :staleMinutes)
                    AND c2.kind::text = CAST(:kind AS text)
                  GROUP BY mo.product_id, m.slug, m.name
             ),
@@ -1298,8 +1319,10 @@ public class CatalogRepository {
         return SPREAD_DEAL;
     }
 
-    public Optional<SpreadRow> findSpreadDeal(String kind) {
-        return db.sql(SPREAD_DEAL).param("kind", kind)
+    public Optional<SpreadRow> findSpreadDeal(String kind, int staleMinutes) {
+        return db.sql(SPREAD_DEAL)
+                .param("kind", kind)
+                .param("staleMinutes", staleMinutes)
                 .query((rs, rowNum) -> new SpreadRow(
                         rs.getString("slug"),
                         rs.getString("canonical_name"),
