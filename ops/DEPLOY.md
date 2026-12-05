@@ -304,19 +304,38 @@ Cloudflare, drop the rest:
 ```sh
 # IPv4 ranges, from https://www.cloudflare.com/ips-v4
 for cidr in $(curl -s https://www.cloudflare.com/ips-v4); do
-  iptables -I DOCKER-USER -s "$cidr" -p tcp -m multiport --dports 80,443 -j ACCEPT
+  iptables -I DOCKER-USER 1 -i eth0 -s "$cidr" \
+          -p tcp -m multiport --dports 80,443 -j ACCEPT
 done
-iptables -A DOCKER-USER -p tcp -m multiport --dports 80,443 -j DROP
+iptables -A DOCKER-USER -i eth0 -p tcp -m multiport --dports 80,443 -j DROP
 
 # IPv6, same shape
 for cidr in $(curl -s https://www.cloudflare.com/ips-v6); do
-  ip6tables -I DOCKER-USER -s "$cidr" -p tcp -m multiport --dports 80,443 -j ACCEPT
+  ip6tables -I DOCKER-USER 1 -i eth0 -s "$cidr" \
+            -p tcp -m multiport --dports 80,443 -j ACCEPT
 done
-ip6tables -A DOCKER-USER -p tcp -m multiport --dports 80,443 -j DROP
+ip6tables -A DOCKER-USER -i eth0 -p tcp -m multiport --dports 80,443 -j DROP
+```
+
+**`-i eth0` is not optional, and leaving it out is the mistake this
+paragraph exists to prevent.** `DOCKER-USER` hangs off `FORWARD`, and every
+packet a container sends to the internet is forwarded too -- so a rule that
+matches `--dports 80,443` with no interface also matches the crawler's own
+outbound HTTPS. The sweep would simply stop reaching any shop, at 02:00,
+with nothing in the ingest log but timeouts. Container egress arrives on the
+bridge (`docker0`, `br-*`), never on `eth0`, so naming the public interface
+is what separates "the internet talking to us" from "us talking to the
+internet".
+
+Check the interface name rather than trusting this file; on this box it is
+`eth0`:
+
+```sh
+ip -4 route show default        # default via 62.83.88.1 dev eth0
 ```
 
 Order matters: the `ACCEPT`s are inserted at the top, the `DROP` is appended
-at the bottom.
+at the bottom. Port 22 is untouched, so SSH survives a mistake here.
 
 These rules do not survive a reboot on their own. Persist them:
 
@@ -334,6 +353,20 @@ curl -sS --max-time 10 https://62.83.89.178/ -k ; echo "exit=$?"
 
 A timeout or refused connection is the result you want. A page is a failure
 of this step.
+
+Then check the other direction, which is the one the interface scoping
+protects:
+
+```sh
+docker compose exec -T ingest python -c "
+import urllib.request
+req = urllib.request.Request('https://www.sportvision.mk/',
+                             headers={'User-Agent': 'Mozilla/5.0'})
+print(urllib.request.urlopen(req, timeout=25).status)"
+```
+
+200 means the crawler can still reach the shops. Anything else means the
+rules caught container egress, and the fix is `-i eth0`.
 
 Do **not** run this before 8.3 passes. If the IP forwarding is wrong and the
 origin is also sealed, debugging means undoing the firewall first.

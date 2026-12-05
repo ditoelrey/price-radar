@@ -35,6 +35,30 @@ export const SITE_NAME = BRAND_DOMAIN;
  * mid-word, so anything past that is not a shorter sentence, it is an
  * ellipsis. Every page's own description follows the same ceiling.
  */
+/**
+ * Our own profiles, wherever they are.
+ *
+ * Read twice: the footer links them, and `organizationLd` publishes
+ * them as `sameAs`. One list so the two cannot disagree about which
+ * accounts are ours.
+ *
+ * Empty until the accounts exist, and `sameAs` is then omitted
+ * rather than emitted empty. An empty array is not a statement that
+ * we have no profiles -- it says nothing at all, and Google will go
+ * on associating whatever else it finds. The way to stop an
+ * unrelated page being attached to this entity is to name the real
+ * ones here, which is only possible once they are registered.
+ */
+export const SOCIAL_PROFILES: ReadonlyArray<{
+  label: string;
+  url: string;
+}> = [
+  { label: "Facebook", url: "" },
+  { label: "Instagram", url: "" },
+  { label: "TikTok", url: "" },
+  { label: "LinkedIn", url: "" },
+];
+
 export const SITE_DESCRIPTION =
     "Спореди ги цените на обувки, облека, спортска опрема и парфеми во " +
     "македонските онлајн продавници и пронајди ја најповолната понуда.";

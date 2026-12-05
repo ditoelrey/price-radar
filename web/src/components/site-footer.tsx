@@ -9,6 +9,7 @@ import {
 } from "@/components/brand-icons";
 import { BRAND_DOMAIN } from "@/components/logo";
 import { STATIC_ROUTES } from "@/lib/seo-routes";
+import { SOCIAL_PROFILES } from "@/lib/site";
 
 /**
  * The profiles, and what to do before they exist.
@@ -26,11 +27,19 @@ const SOCIAL_LINKS: ReadonlyArray<{
   href: string;
   icon: ReactNode;
 }> = [
-  { label: "Facebook", href: "", icon: <FacebookIcon className="size-4" /> },
-  { label: "Instagram", href: "", icon: <InstagramIcon className="size-4" /> },
-  { label: "TikTok", href: "", icon: <TikTokIcon className="size-4" /> },
-  { label: "LinkedIn", href: "", icon: <LinkedInIcon className="size-4" /> },
-];
+  { label: "Facebook", icon: <FacebookIcon className="size-4" /> },
+  { label: "Instagram", icon: <InstagramIcon className="size-4" /> },
+  { label: "TikTok", icon: <TikTokIcon className="size-4" /> },
+  { label: "LinkedIn", icon: <LinkedInIcon className="size-4" /> },
+].map((entry) => ({
+  ...entry,
+  // The URL comes from `SOCIAL_PROFILES`, which `organizationLd`
+  // also reads. A profile linked here but not claimed in `sameAs`,
+  // or the reverse, would be a quiet inconsistency about which
+  // accounts are actually ours.
+  href:
+    SOCIAL_PROFILES.find((p) => p.label === entry.label)?.url ?? "",
+}));
 
 export function SiteFooter() {
   return (

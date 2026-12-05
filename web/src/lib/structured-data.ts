@@ -5,6 +5,7 @@ import {
   SITE_DESCRIPTION,
   SITE_NAME,
   SITE_URL,
+  SOCIAL_PROFILES,
   TRACKED_SHOPS,
   absolute,
 } from "@/lib/site";
@@ -56,15 +57,31 @@ function availability(stock: string): string {
 }
 
 export function organizationLd(): JsonLd {
+  const sameAs = SOCIAL_PROFILES.map((p) => p.url).filter(Boolean);
   return {
     "@type": "Organization",
     "@id": `${SITE_URL}/#organization`,
     name: SITE_NAME,
     url: SITE_URL,
     description: SITE_DESCRIPTION,
-    logo: absolute("/icon.svg"),
+    // The 192px PNG rather than the SVG the tab uses.
+    //
+    // A logo in structured data is an image a search result may
+    // render, and a raster of a known pixel size is the one thing
+    // every consumer of it can handle. The SVG is still the favicon,
+    // where being resolution-independent is the whole point.
+    logo: absolute("/icons/icon-192.png"),
     areaServed: { "@type": "Country", name: "North Macedonia" },
     knowsAbout: TRACKED_SHOPS.map((shop) => shop.name),
+    // Only once there is something true to say.
+    //
+    // `sameAs` is how an entity claims its own accounts, and naming
+    // them is what stops a search engine attaching someone else's
+    // page to this one. Emitting an empty array would not do that --
+    // it asserts nothing, and the association is made from whatever
+    // else can be found. So the property appears the day a real URL
+    // is filled into `SOCIAL_PROFILES` and is absent until then.
+    ...(sameAs.length > 0 ? { sameAs } : {}),
   };
 }
 
