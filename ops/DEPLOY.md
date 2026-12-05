@@ -315,7 +315,30 @@ for cidr in $(curl -s https://www.cloudflare.com/ips-v6); do
             -p tcp -m multiport --dports 80,443 -j ACCEPT
 done
 ip6tables -A DOCKER-USER -i eth0 -p tcp -m multiport --dports 80,443 -j DROP
+
+# And UDP, which the TCP rules above do not cover.
+iptables  -A DOCKER-USER -i eth0 -p udp -m multiport --dports 80,443 -j DROP
+ip6tables -A DOCKER-USER -i eth0 -p udp -m multiport --dports 80,443 -j DROP
 ```
+
+**The UDP pair has no Cloudflare `ACCEPT` counterpart, and should not get
+one.** Cloudflare reaches origins over HTTP/1.1 or HTTP/2 and offers no
+h3-to-origin option, so there is no legitimate inbound UDP on these ports
+from anyone, Cloudflare included. A blanket drop is the whole rule.
+
+It matters because `docker-proxy` publishes 443 on `0.0.0.0` and `[::]` for
+UDP as well as TCP, whatever protocol Caddy is actually speaking. Today
+`protocols h1 h2` in `ops/Caddyfile` means nothing answers there, so the
+exposure is a published port in front of a dead socket rather than a live
+QUIC listener. The moment someone deletes that line, it becomes a real
+listener reachable from the whole internet past a lockdown that only ever
+matched `-p tcp` — which is exactly the kind of gap that is invisible until
+it is not.
+
+Container egress is unaffected, for two independent reasons: `-i eth0`
+excludes the bridge the containers send from, and replies to a container's
+own outbound connection arrive with an ephemeral destination port, which
+`--dports 80,443` does not match.
 
 **`-i eth0` is not optional, and leaving it out is the mistake this
 paragraph exists to prevent.** `DOCKER-USER` hangs off `FORWARD`, and every
@@ -334,8 +357,11 @@ Check the interface name rather than trusting this file; on this box it is
 ip -4 route show default        # default via 62.83.88.1 dev eth0
 ```
 
-Order matters: the `ACCEPT`s are inserted at the top, the `DROP` is appended
-at the bottom. Port 22 is untouched, so SSH survives a mistake here.
+Order matters: the `ACCEPT`s are inserted at the top, the `DROP`s are
+appended at the bottom. `DOCKER-USER` on this box ends with no `RETURN`, so
+an append is reached; check that before trusting `-A` on a box where Docker
+left the default `RETURN` in place. Port 22 is untouched, so SSH survives a
+mistake here.
 
 These rules do not survive a reboot on their own. Persist them:
 

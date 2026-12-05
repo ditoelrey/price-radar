@@ -66,28 +66,41 @@
 		# trusted proxy that is not Cloudflare.
 		client_ip_headers CF-Connecting-IP X-Forwarded-For
 
-		# HTTP/3 off, on measurement rather than principle.
+		# HTTP/3 stays off on this leg, and no longer because of a
+		# measurement.
 		#
-		# Caddy enables h3 by default and advertises it with
-		# `Alt-Svc: h3=":443"; ma=2592000`, so a browser pins QUIC for
-		# thirty days after its first visit. Measured from a Macedonian
-		# consumer line on 2026-12-03, same 1.92 MB file, same minute:
+		# It started as one. From a Macedonian consumer line on
+		# 2026-12-03, same 1.92 MB file, same minute: h3 managed
+		# 1.2 - 2.1 Mbit/s over three browser runs against 3 - 24 Mbit/s
+		# over five curl runs, while that same client pulled 44 Mbit/s
+		# from Cloudflare's edge. Something between the two mishandled
+		# UDP.
 		#
-		#     h3   1.2 - 2.1 Mbit/s   (three runs, browser)
-		#     TCP  3 - 24 Mbit/s      (five runs, curl)
+		# But that measured the browser's leg, and since the cutover the
+		# browser does not have this leg. It speaks to Cloudflare, and
+		# Cloudflare speaks to us. All this setting can still decide is
+		# whether Cloudflare may reach the origin over h3 -- and it may
+		# not either way: Cloudflare fetches from origins over HTTP/1.1
+		# or HTTP/2 and offers no h3-to-origin option at all.
 		#
-		# The same client pulled 44 Mbit/s from Cloudflare's edge, so it
-		# is not the line. The server side is not the cause either: no
-		# quic-go buffer warning in the log, net.core.rmem_max already
-		# 64 MB, zero drops on eth0. Something between the two shapes or
-		# mishandles UDP, which is common enough on consumer ISPs and
-		# not something this end can fix.
+		# And on that leg it is healthy. Measured from the same
+		# Macedonian line on 2026-12-05, two listing pages, every single
+		# request over h3 to Cloudflare: 24 cold product photos,
+		# 4010 KB, 912 ms of actual transfer -- 36 Mbit/s, slowest image
+		# 478 ms, nothing failing to render. A second page gave
+		# 25.7 Mbit/s. Against 1.2 - 2.1 Mbit/s two days before, which
+		# is the measure of how much of the old problem was the UDP path
+		# to this box rather than QUIC. Cloudflare advertises
+		# `alt-svc: h3=":443"; ma=86400` and browsers already take it.
 		#
-		# h2 keeps multiplexing, which is what actually matters for a
-		# grid of two dozen product photos. The cost of being wrong here
-		# is small and the measurement is one network -- revisit it when
-		# Cloudflare fronts the site, since then the h3 leg is browser
-		# to Cloudflare and this setting stops applying to it.
+		# So turning it on here would buy nothing, and it would cost
+		# something. Caddy would bind UDP 443 in earnest, and the
+		# DOCKER-USER rules that seal 80 and 443 to Cloudflare's ranges
+		# match `-p tcp` only -- a QUIC listener would sit open to the
+		# whole internet behind a firewall that does not cover it.
+		#
+		# HTTP/3 for visitors is a Cloudflare setting (Network ->
+		# HTTP/3), which is where that leg now lives.
 		protocols h1 h2
 	}
 }
@@ -114,23 +127,6 @@
 		# Caddy's own advertisement, which is a free hint to anyone
 		# scanning for an unpatched version.
 		-Server
-
-		# Tell browsers to forget the HTTP/3 they were told about.
-		#
-		# Turning h3 off stops Caddy advertising it, but it does not reach
-		# the browsers that already cached `Alt-Svc: h3=":443"; ma=2592000`
-		# -- thirty days of them. Those clients open a QUIC connection to a
-		# port with nothing on it, wait for it to fail, and only then fall
-		# back to TCP. Measured here: 5823 ms for the first request against
-		# 410-539 ms once the browser had given up on h3.
-		#
-		# `clear` is RFC 7838's way of saying the origin has no alternative
-		# services, which invalidates the cached entry on the next response
-		# instead of in thirty days.
-		#
-		# Safe to delete a month after 2026-12-03 -- by then no cached entry
-		# from before the change can still be alive. Harmless if it stays.
-		Alt-Svc "clear"
 	}
 
 	# Everywhere except the outbound redirect.
@@ -169,30 +165,6 @@
 	# first crawl.
 	@public_assets path /images/* /logos/* /icons/*
 	header @public_assets >Cache-Control "public, max-age=2592000"
-
-	# A crawler walked the size filters until the site fell over.
-	#
-	# ClaudeBot (216.73.216.63, +claudebot@anthropic.com) spent the
-	# afternoon of 2026-12-03 on /products?sizeEu=..., about a request a
-	# second, every URL a distinct comma-separated combination of sizes.
-	# Each one is a cache miss, each miss fans out to seven facet queries,
-	# and the box never caught up: Postgres at 200% CPU, every listing
-	# page timing out.
-	#
-	# robots.txt now disallows those parameters and that is the real fix,
-	# but a crawler re-reads robots.txt on its own schedule -- hours, not
-	# minutes -- so this is here to end the flood now. /robots.txt is
-	# deliberately still served to it, because that is how it learns.
-	#
-	# 429 rather than 403: it is the honest status, it is what a well
-	# behaved crawler backs off on, and it does not read as a permanent
-	# ban. Delete this block once the log shows it obeying robots.txt.
-	@crawl_abuse {
-		remote_ip 216.73.216.63
-		not path /robots.txt
-	}
-	header @crawl_abuse Retry-After "3600"
-	respond @crawl_abuse "Too many requests. See /robots.txt" 429
 
 	# The home page may be cached at the edge. Nothing else here may.
 	#
